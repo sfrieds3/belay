@@ -10,11 +10,12 @@ _belay() {
   cur=${COMP_WORDS[COMP_CWORD]}
   prev=${COMP_WORDS[COMP_CWORD-1]}
   names=$(belay --names 2>/dev/null)
-  flags="--dir --home --with --local-config --no-local --check --no-prune --quiet --names --version --help"
+  flags="--dir --home --with --local-config --no-local --check --no-prune --quiet --names --color --version --help"
 
   case $prev in
     -C|--dir|--home) COMPREPLY=($(compgen -d -- "$cur")); return ;;
     --local-config) COMPREPLY=($(compgen -f -- "$cur")); return ;;
+    --color) COMPREPLY=($(compgen -W "auto always never" -- "$cur")); return ;;
     -w|--with) COMPREPLY=($(compgen -W "$names all" -- "$cur")); return ;;
   esac
 

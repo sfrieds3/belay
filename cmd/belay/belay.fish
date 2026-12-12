@@ -12,6 +12,7 @@ complete -c belay -s n -l check -d 'dry run: print the plan'
 complete -c belay -l no-prune -d 'do not remove stale links'
 complete -c belay -s q -l quiet -d 'only print changes and errors'
 complete -c belay -l names -d 'print package and group names'
+complete -c belay -l color -d 'color output' -r -a 'auto always never'
 complete -c belay -l version -d 'print the version'
 complete -c belay -s h -l help -d 'show help'
 

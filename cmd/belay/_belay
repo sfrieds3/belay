@@ -12,7 +12,7 @@ _belay() {
   names=(${(f)"$(belay --names 2>/dev/null)"})
   flags=(
     --dir --home --with --local-config --no-local --check --no-prune
-    --quiet --names --version --help
+    --quiet --names --color --version --help
   )
 
   # A flag waiting for its argument.
@@ -20,6 +20,7 @@ _belay() {
     -C|--dir|--home) _directories; return ;;
     -w|--with) _values 'group' $names all; return ;;
     --local-config) _files; return ;;
+    --color) _values 'when' auto always never; return ;;
   esac
 
   if (( CURRENT == 2 )); then
