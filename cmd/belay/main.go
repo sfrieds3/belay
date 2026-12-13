@@ -1,4 +1,4 @@
-// Command belay links a dotfiles repo into place, deriving the layout from the
+// Command belay links dotfiles repos into place, deriving the layout from each
 // repo's package folders.
 package main
 
@@ -19,24 +19,27 @@ import (
 // version is set at release time with -X main.version.
 var version = "dev"
 
-const usageText = `belay links a dotfiles repo into place.
+const usageText = `belay links dotfiles repos into place.
 
 Each top-level directory with a dot-* entry is a package; dot-* entries deploy
 into home with dot- renamed to . at every depth. Directories shared by two or
 more packages become real directories, everything else is linked whole.
 Optional groups (config [optional.NAME]) hold packages one level down and
-deploy only when selected.
+deploy only when selected. Repo config lives in .belay/config.toml; the local
+config can add repos, scope overrides per repo, and pick a profile.
 
 Usage:
   belay [flags] [PACKAGE|GROUP...]
   belay completion (zsh|bash|fish)
 
 Flags:
-  -C, --dir DIR            repo root (default: the belay.toml or git root
-                           found by walking up, else the local repo key)
+  -C, --dir DIR            repo root to run (repeatable; default: the repos in
+                           the local config, else the .belay/config.toml or git
+                           root found by walking up)
       --home DIR           target home (default: $HOME)
   -w, --with GROUP         deploy an optional group (repeatable; all = every
                            group)
+  -p, --profile NAME       active profile (default: the local config's profile)
       --local-config FILE  local config (default:
                            $XDG_CONFIG_HOME/belay/config.toml)
       --no-local           skip the local config
@@ -80,23 +83,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, usageText) }
 
 	var (
-		dir         string
+		dirs        stringList
 		home        string
 		with        stringList
+		profile     string
 		localConfig string
 		noLocal     bool
 		check       bool
 		noPrune     bool
 		quiet       bool
-		names       bool
+		namesOnly   bool
 		showVer     bool
 		color       string
 	)
-	fs.StringVar(&dir, "C", "", "repo root")
-	fs.StringVar(&dir, "dir", "", "repo root")
+	fs.Var(&dirs, "C", "repo root")
+	fs.Var(&dirs, "dir", "repo root")
 	fs.StringVar(&home, "home", "", "target home")
 	fs.Var(&with, "w", "deploy an optional group")
 	fs.Var(&with, "with", "deploy an optional group")
+	fs.StringVar(&profile, "p", "", "active profile")
+	fs.StringVar(&profile, "profile", "", "active profile")
 	fs.StringVar(&localConfig, "local-config", "", "local config file")
 	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
 	fs.BoolVar(&check, "n", false, "dry run")
@@ -104,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&noPrune, "no-prune", false, "skip pruning")
 	fs.BoolVar(&quiet, "q", false, "quiet")
 	fs.BoolVar(&quiet, "quiet", false, "quiet")
-	fs.BoolVar(&names, "names", false, "print package and group names")
+	fs.BoolVar(&namesOnly, "names", false, "print package and group names")
 	fs.StringVar(&color, "color", string(colorAuto), "color output: auto, always, never")
 	fs.BoolVar(&showVer, "version", false, "print version")
 
@@ -128,28 +134,44 @@ func run(args []string, stdout, stderr io.Writer) int {
 	out := newPainter(stdout, mode)
 	errs := newPainter(stderr, mode)
 	fail := func(msg string) { fmt.Fprintln(stderr, errs.red("belay: "+msg)) }
+
 	var local *manifest.Config
 	var err error
 	if !noLocal {
-		local, err = manifest.LoadLocal(localConfigPath(localConfig))
-		if err != nil {
+		if local, err = manifest.LoadLocal(localConfigPath(localConfig)); err != nil {
 			fail(err.Error())
 			return 2
 		}
 	}
-	repo, err := resolve(dir, local)
+	active := profile
+	if active == "" && local != nil {
+		active = local.Profile
+	}
+	cfgHome := home
+	if cfgHome == "" {
+		cfgHome = os.Getenv("HOME")
+	}
+	if cfgHome != "" {
+		if abs, err := filepath.Abs(cfgHome); err == nil {
+			cfgHome = abs
+		}
+	}
+	roots, err := repoRoots(dirs, local, active, cfgHome)
 	if err != nil {
 		fail(err.Error())
 		return 2
 	}
-	cfg, err := manifest.Load(filepath.Join(repo, "belay.toml"))
+	if len(roots) > 1 && hasLinks(local) {
+		fail("local [links] must be scoped per repo with [projects] when running multiple repos")
+		return 2
+	}
+	runs, err := repoRuns(roots, local, active, with, fs.Args(), cfgHome)
 	if err != nil {
 		fail(err.Error())
 		return 2
 	}
-	cfg.Merge(local)
-	if names {
-		list, err := plan.Names(repo, cfg)
+	if namesOnly {
+		list, err := names(runs)
 		if err != nil {
 			fail(err.Error())
 			return 2
@@ -171,13 +193,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	p, err := plan.Build(cfg, plan.Options{
-		RepoRoot: repo,
-		Home:     home,
-		With:     with,
-		Packages: fs.Args(),
-		NoPrune:  noPrune,
-	})
+	specs := make([]plan.RepoSpec, len(runs))
+	for i, r := range runs {
+		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
+	}
+	p, err := plan.Build(plan.Options{Repos: specs, Home: home, NoPrune: noPrune})
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -204,7 +224,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	res := apply.Run(p.Actions, repo)
+	res := apply.Run(p.Actions, roots)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}
@@ -231,9 +251,9 @@ func localConfigPath(flagValue string) string {
 	return filepath.Join(os.Getenv("HOME"), ".config", "belay", "config.toml")
 }
 
-// resolve finds the repo root: the flag, else the nearest belay.toml walking
-// up, else the local config repo key, else the git toplevel, else the current
-// directory.
+// resolve finds the repo root: the flag, else the nearest .belay/config.toml
+// walking up, else the local config repo key, else the git toplevel, else the
+// current directory.
 func resolve(dir string, local *manifest.Config) (string, error) {
 	if dir != "" {
 		return filepath.Abs(dir)
@@ -242,28 +262,16 @@ func resolve(dir string, local *manifest.Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, "belay.toml")) }); found != "" {
+	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, manifest.RepoConfigRel)) }); found != "" {
 		return found, nil
 	}
 	if local != nil && local.Repo != "" {
-		return filepath.Abs(expandHome(local.Repo))
+		return filepath.Abs(manifest.ExpandHome(local.Repo, ""))
 	}
 	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, ".git")) }); found != "" {
 		return found, nil
 	}
 	return cwd, nil
-}
-
-// expandHome replaces a leading ~ with the user's home directory.
-func expandHome(path string) string {
-	if path != "~" && !strings.HasPrefix(path, "~/") {
-		return path
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return path
-	}
-	return filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(path, "~"), "/"))
 }
 
 func walkUp(dir string, match func(string) bool) string {

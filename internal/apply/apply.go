@@ -19,15 +19,16 @@ type Result struct {
 }
 
 // Run applies the non-conflict actions in order and returns the result.
-// Conflicts are counted but never touched.
-func Run(actions []plan.Action, repoRoot string) Result {
+// Conflicts are counted but never touched. roots are the repos the plan
+// manages; links into any of them are stored relative, others absolute.
+func Run(actions []plan.Action, roots []string) Result {
 	var res Result
 	for _, a := range actions {
 		if a.IsConflict() {
 			res.Conflicts++
 			continue
 		}
-		if err := one(a, repoRoot); err != nil {
+		if err := one(a, roots); err != nil {
 			res.Errors = append(res.Errors, fmt.Errorf("%s %s: %w", a.Type, a.Target, err))
 			continue
 		}
@@ -36,7 +37,7 @@ func Run(actions []plan.Action, repoRoot string) Result {
 	return res
 }
 
-func one(a plan.Action, repoRoot string) error {
+func one(a plan.Action, roots []string) error {
 	switch a.Type {
 	case plan.Missing:
 		// A missing config link source is reported by the plan, not applied.
@@ -58,13 +59,13 @@ func one(a plan.Action, repoRoot string) error {
 		if a.Source == "" {
 			return os.MkdirAll(a.Target, 0o755)
 		}
-		return link(a.Target, a.Source, false, repoRoot)
+		return link(a.Target, a.Source, false, roots)
 	case plan.Relink:
-		return link(a.Target, a.Source, true, repoRoot)
+		return link(a.Target, a.Source, true, roots)
 	case plan.Replace:
-		return replace(a.Target, a.Source, repoRoot)
+		return replace(a.Target, a.Source, roots)
 	case plan.Prune:
-		return prune(a.Target, repoRoot)
+		return prune(a.Target, roots)
 	}
 	return fmt.Errorf("unknown action %q", a.Type)
 }
@@ -72,7 +73,7 @@ func one(a plan.Action, repoRoot string) error {
 // link creates target as a symlink to source. Sources inside the repo are
 // linked relatively so a moved repo keeps working; sources outside it (explicit
 // config links) are linked absolutely.
-func link(target, source string, replace bool, repoRoot string) error {
+func link(target, source string, replace bool, roots []string) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
@@ -82,7 +83,7 @@ func link(target, source string, replace bool, repoRoot string) error {
 		}
 	}
 	dest := source
-	if within(source, repoRoot) {
+	if withinAny(source, roots) {
 		rel, err := filepath.Rel(filepath.Dir(target), source)
 		if err != nil {
 			return err
@@ -92,19 +93,22 @@ func link(target, source string, replace bool, repoRoot string) error {
 	return os.Symlink(dest, target)
 }
 
-// within reports whether path is root or below it, lexically.
-func within(path, root string) bool {
-	path, root = filepath.Clean(path), filepath.Clean(root)
-	if path == root {
-		return true
+// withinAny reports whether path is inside any root, lexically.
+func withinAny(path string, roots []string) bool {
+	path = filepath.Clean(path)
+	for _, root := range roots {
+		root = filepath.Clean(root)
+		if path == root || strings.HasPrefix(path, root+string(filepath.Separator)) {
+			return true
+		}
 	}
-	return strings.HasPrefix(path, root+string(filepath.Separator))
+	return false
 }
 
 // replace swaps a directory for one link, but only after re-checking that the
 // directory holds nothing but symlinks and empty dirs: the plan is a snapshot
 // and the filesystem may have changed since.
-func replace(target, source, repoRoot string) error {
+func replace(target, source string, roots []string) error {
 	err := filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -125,9 +129,8 @@ func replace(target, source, repoRoot string) error {
 		if !filepath.IsAbs(dest) {
 			dest = filepath.Join(filepath.Dir(path), dest)
 		}
-		dest, root := filepath.Clean(dest), filepath.Clean(repoRoot)
-		if dest != root && !strings.HasPrefix(dest, root+string(filepath.Separator)) {
-			return fmt.Errorf("refusing to replace directory: %s points outside the repo", path)
+		if !withinAny(dest, roots) {
+			return fmt.Errorf("refusing to replace directory: %s points outside the repos", path)
 		}
 		return nil
 	})
@@ -160,12 +163,12 @@ func replace(target, source, repoRoot string) error {
 	if err := os.Remove(target); err != nil {
 		return err
 	}
-	return link(target, source, false, repoRoot)
+	return link(target, source, false, roots)
 }
 
-// prune removes target only if it is still a symlink pointing into the repo.
-// It refuses to delete anything else, even if the plan is stale.
-func prune(target, repoRoot string) error {
+// prune removes target only if it is still a symlink pointing into one of the
+// repos. It refuses to delete anything else, even if the plan is stale.
+func prune(target string, roots []string) error {
 	info, err := os.Lstat(target)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -184,8 +187,7 @@ func prune(target, repoRoot string) error {
 		dest = filepath.Join(filepath.Dir(target), dest)
 	}
 	dest = filepath.Clean(dest)
-	root := filepath.Clean(repoRoot)
-	if dest != root && !strings.HasPrefix(dest, root+string(filepath.Separator)) {
+	if !withinAny(dest, roots) {
 		return fmt.Errorf("refusing to prune foreign symlink %s", dest)
 	}
 	return os.Remove(target)
