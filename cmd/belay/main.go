@@ -46,6 +46,8 @@ Flags:
   -n, --check              dry run: print the plan; exit 1 if anything would
                            change
       --no-prune           do not remove stale links
+      --adopt              adopt existing real files and directories into the
+                           repo instead of conflicting
   -q, --quiet              only print changes and errors
       --names              print package and group names (for completion)
       --color WHEN         color output: auto, always, never (default auto)
@@ -91,6 +93,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		noLocal     bool
 		check       bool
 		noPrune     bool
+		adopt       bool
 		quiet       bool
 		namesOnly   bool
 		showVer     bool
@@ -108,6 +111,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&check, "n", false, "dry run")
 	fs.BoolVar(&check, "check", false, "dry run")
 	fs.BoolVar(&noPrune, "no-prune", false, "skip pruning")
+	fs.BoolVar(&adopt, "adopt", false, "adopt existing targets into the repo")
 	fs.BoolVar(&quiet, "q", false, "quiet")
 	fs.BoolVar(&quiet, "quiet", false, "quiet")
 	fs.BoolVar(&namesOnly, "names", false, "print package and group names")
@@ -200,7 +204,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
 	}
-	p, err := plan.Build(plan.Options{Repos: specs, Home: home, With: with, Packages: fs.Args(), NoPrune: noPrune})
+	p, err := plan.Build(plan.Options{Repos: specs, Home: home, With: with, Packages: fs.Args(), NoPrune: noPrune, Adopt: adopt})
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -301,6 +305,8 @@ func formatAction(a plan.Action, home string, p painter) string {
 		symbol = "+"
 	case plan.Relink, plan.Migrate, plan.Replace:
 		symbol = "~"
+	case plan.Adopt:
+		symbol = ">"
 	case plan.Prune:
 		symbol = "-"
 	case plan.Conflict:

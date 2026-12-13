@@ -99,6 +99,15 @@ Folding covers exactly the repos in the run. Switching repo sets (for example a 
 
 Machine-specific links are expected to differ. A `[links]` entry whose source is missing is reported and skipped, and `[projects."PATH"]` can override a target's source per machine without touching the repo config.
 
+## Adopting existing files
+
+`belay --adopt` turns a conflict into a migration: when a planned link target already exists as a real file or directory, belay moves it into the repo at the link's source path and then creates the link. This is stow's `--adopt`, useful for bringing a machine's existing config under management.
+
+- Only real files and directories are adopted. Symlinks are never adopted: belay's own links are relinked or migrated as usual, and foreign symlinks stay conflicts.
+- A file target replaces the source file. A whole-directory link target is merged into the source directory, and on a name collision the target's version wins: the home copy replaces the repo copy, because the repo copy is versioned and recoverable while the home copy is not. Repo-only files are kept. A type mismatch (a file where the repo has a directory) aborts before anything moves.
+- `--adopt --check` prints the adopt actions with `>` and changes nothing.
+- Adopting writes into the repo, so review and commit the result (`git status` in the repo shows the adopted files).
+
 ## Usage
 
 ```
@@ -118,6 +127,8 @@ belay completion (zsh|bash|fish)
   -n, --check              dry run: print the plan; exit 1 if anything would
                            change
       --no-prune           do not remove stale links
+      --adopt              adopt existing real files and directories into the
+                           repo instead of conflicting
   -q, --quiet              only print changes and errors
       --names              print package and group names (for completion)
       --color WHEN         color output: auto, always, never (default auto)
@@ -126,7 +137,7 @@ belay completion (zsh|bash|fish)
 
 Positional names restrict the run to exactly those packages or optional groups; unknown names are errors.
 
-Output is one line per action: `+` create, `~` relink or migrate, `-` prune, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, magenta prune, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
+Output is one line per action: `+` create, `~` relink or migrate, `>` adopt, `-` prune, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt, magenta prune, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
 
 Exit codes: `0` ok or in sync, `1` changes pending (`--check` only), `2` conflicts or errors.
 
