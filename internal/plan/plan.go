@@ -57,6 +57,10 @@ type Options struct {
 	// them, so they must share one home.
 	Repos []RepoSpec
 	Home  string
+	// With and Packages are command-line selections applied to every repo.
+	// Packages overrides any per-repo profile packages.
+	With     []string
+	Packages []string
 	// NoPrune keeps stale links in place.
 	NoPrune bool
 }
@@ -142,7 +146,7 @@ func Build(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	selected, err := l.selectPackages(repos)
+	selected, err := l.selectPackages(repos, opts.With, opts.Packages)
 	if err != nil {
 		return nil, err
 	}

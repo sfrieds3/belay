@@ -915,3 +915,23 @@ func TestMultiRepoPrune(t *testing.T) {
 		t.Fatalf("combined run did not prune the stale link: %v", err)
 	}
 }
+
+func TestMultiRepoSelectionIsPerRepo(t *testing.T) {
+	home := t.TempDir()
+	repoA, repoB := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(repoA, "nvim", "dot-nvimrc"), "a")
+	write(t, filepath.Join(repoA, "other", "dot-other"), "a")
+	write(t, filepath.Join(repoB, "git", "dot-gitconfig"), "b")
+
+	cfgA, _ := manifest.Parse("")
+	cfgB, _ := manifest.Parse("")
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{
+		{Root: repoA, Config: cfgA, Packages: []string{"nvim"}},
+		{Root: repoB, Config: cfgB},
+	}, Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Repo A is restricted by its profile; repo B keeps its defaults.
+	want(t, names(p, home), []string{"create ~/.gitconfig", "create ~/.nvimrc"})
+}

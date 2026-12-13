@@ -147,10 +147,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if active == "" && local != nil {
 		active = local.Profile
 	}
-	cfgHome := home
-	if cfgHome == "" {
-		cfgHome = os.Getenv("HOME")
-	}
+	// Config paths (~ in repos/projects) always mean the user's home, never
+	// the deployment --home.
+	cfgHome := os.Getenv("HOME")
 	if cfgHome != "" {
 		if abs, err := filepath.Abs(cfgHome); err == nil {
 			cfgHome = abs
@@ -165,9 +164,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail("local [links] must be scoped per repo with [projects] when running multiple repos")
 		return 2
 	}
-	runs, err := repoRuns(roots, local, active, with, fs.Args(), cfgHome)
+	runs, err := repoRuns(roots, local, active, cfgHome)
 	if err != nil {
 		fail(err.Error())
+		return 2
+	}
+	if active != "" && !profileDefined(active, local, runs) {
+		fail(fmt.Sprintf("unknown profile %q", active))
 		return 2
 	}
 	if namesOnly {
@@ -197,7 +200,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
 	}
-	p, err := plan.Build(plan.Options{Repos: specs, Home: home, NoPrune: noPrune})
+	p, err := plan.Build(plan.Options{Repos: specs, Home: home, With: with, Packages: fs.Args(), NoPrune: noPrune})
 	if err != nil {
 		fail(err.Error())
 		return 2

@@ -597,49 +597,54 @@ func (l *layout) groupPackages(ri int, group string, selected map[owner]bool) {
 }
 
 // selectPackages resolves each repo's positional names and --with groups.
-// Positional names (packages or groups) restrict the run to exactly those;
-// otherwise the default group plus every --with group deploys. A name may exist
-// in any subset of repos; it is an error only when no repo has it.
-func (l *layout) selectPackages(specs []RepoSpec) (map[owner]bool, error) {
+// Command-line names and groups are global: they apply to every repo and are
+// an error only when no repo has them. A repo's own RepoSpec selections come
+// from its profile and restrict only that repo; repos without them keep their
+// defaults. Positional names (packages or groups) restrict a repo to exactly
+// those; otherwise the default group plus every --with group deploys.
+func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (map[owner]bool, error) {
 	selected := map[owner]bool{}
-	var names, groups []string
+	matchedNames := map[string]bool{}
+	matchedGroups := map[string]bool{}
+	var allNames, allGroups []string
+	allNames = append(allNames, cliNames...)
+	allGroups = append(allGroups, cliWith...)
 	for _, spec := range specs {
-		names = append(names, spec.Packages...)
-		groups = append(groups, spec.With...)
+		allNames = append(allNames, spec.Packages...)
+		allGroups = append(allGroups, spec.With...)
 	}
-	if len(names) > 0 {
-		matched := map[string]bool{}
-		for ri := range l.repos {
-			for _, name := range names {
+
+	for ri := range l.repos {
+		repoNames := cliNames
+		if len(repoNames) == 0 && ri < len(specs) {
+			repoNames = specs[ri].Packages
+		}
+		if len(repoNames) > 0 {
+			for _, name := range repoNames {
 				if _, ok := l.findPackage(ri, name); ok {
 					selected[owner{repo: ri, name: name}] = true
-					matched[name] = true
+					matchedNames[name] = true
 					continue
 				}
 				if l.groups[ri][name] {
 					l.groupPackages(ri, name, selected)
 					selected[owner{repo: ri, name: groupLinksOwner(name)}] = true
-					matched[name] = true
+					matchedNames[name] = true
 				}
 			}
+			continue
 		}
-		for _, name := range names {
-			if !matched[name] {
-				return nil, fmt.Errorf("unknown package or optional group %q", name)
-			}
-		}
-		return selected, nil
-	}
-	for ri := range l.repos {
+
 		for _, p := range l.pkgs {
 			if p.Repo == ri && p.Group == "" {
 				selected[owner{repo: ri, name: p.Name}] = true
 			}
 		}
 		selected[owner{repo: ri, name: defaultLinksOwner}] = true
-	}
-	matched := map[string]bool{}
-	for ri := range l.repos {
+		groups := cliWith
+		if ri < len(specs) {
+			groups = append(append([]string{}, specs[ri].With...), cliWith...)
+		}
 		for _, group := range groups {
 			if group == "all" {
 				for _, p := range l.pkgs {
@@ -650,7 +655,7 @@ func (l *layout) selectPackages(specs []RepoSpec) (map[owner]bool, error) {
 				for name := range l.groups[ri] {
 					selected[owner{repo: ri, name: groupLinksOwner(name)}] = true
 				}
-				matched[group] = true
+				matchedGroups[group] = true
 				continue
 			}
 			if !l.groups[ri][group] {
@@ -658,11 +663,17 @@ func (l *layout) selectPackages(specs []RepoSpec) (map[owner]bool, error) {
 			}
 			l.groupPackages(ri, group, selected)
 			selected[owner{repo: ri, name: groupLinksOwner(group)}] = true
-			matched[group] = true
+			matchedGroups[group] = true
 		}
 	}
-	for _, group := range groups {
-		if !matched[group] {
+
+	for _, name := range allNames {
+		if !matchedNames[name] {
+			return nil, fmt.Errorf("unknown package or optional group %q", name)
+		}
+	}
+	for _, group := range allGroups {
+		if !matchedGroups[group] {
 			return nil, fmt.Errorf("unknown optional group %q", group)
 		}
 	}

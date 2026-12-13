@@ -81,6 +81,8 @@ func TestProfileSelection(t *testing.T) {
 
 [profiles.work]
 with = ["personal"]
+
+[profiles.other]
 `)
 	localConfig(t, fmt.Sprintf("repos = [%q, %q]\n", repoA, repoB))
 
@@ -122,5 +124,44 @@ repos = [%q]
 	code, out, _ = exec(t, "--home", home, "-n")
 	if code != 1 || strings.Contains(out, "b.conf") {
 		t.Fatalf("profile repos = %d %q", code, out)
+	}
+}
+
+func TestUnknownProfile(t *testing.T) {
+	repoA, _, home := setupTwo(t)
+	localConfig(t, fmt.Sprintf("repos = [%q]\nprofile = \"typo\"\n", repoA))
+
+	code, _, stderr := exec(t, "--home", home, "-n")
+	if code != 2 || !strings.Contains(stderr, "unknown profile") {
+		t.Fatalf("unknown profile = %d %q", code, stderr)
+	}
+}
+
+func TestMissingRepoRoot(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	missing := filepath.Join(t.TempDir(), "nope")
+	localConfig(t, fmt.Sprintf("repos = [%q]\n", missing))
+
+	code, _, stderr := exec(t, "-n")
+	if code != 2 || !strings.Contains(stderr, "no such file") {
+		t.Fatalf("missing repo = %d %q", code, stderr)
+	}
+}
+
+func TestConfigPathsUseRealHome(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	write(t, filepath.Join(fakeHome, "dotfiles", "pa", "dot-config", "common", "a.conf"), "a")
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	localConfig(t, "repos = [\"~/dotfiles\"]\n")
+
+	// --home is the deployment target; ~ in the config still means $HOME.
+	code, out, stderr := exec(t, "--home", home, "-n")
+	if code != 1 || !strings.Contains(out, "+ ~/.config") {
+		t.Fatalf("config paths with --home = %d %q %q", code, out, stderr)
 	}
 }

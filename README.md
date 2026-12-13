@@ -67,7 +67,7 @@ packages = ["nvim"]    # optional positional restriction
 
 Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. Top-level `[links]` deploy on ordinary runs but not when positional names restrict the run; a group's `links` deploy when that group is selected (by `-w` or by name). A target may belong to only one owner: a duplicate across `[links]`, groups, or packages is an error naming both.
 
-A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). An existing symlink at the target that points elsewhere is relinked, even a foreign one; a real file or directory is a conflict and is left untouched. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config simply stops managing it (nothing is pruned, since pruning only removes repo-pointing symlinks).
+A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). An existing symlink at the target that points elsewhere is relinked, even a foreign one; a real file or directory is a conflict and is left untouched. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config simply stops managing it (nothing is pruned, since pruning only removes repo-pointing symlinks; a source inside another repo of the run counts as repo-pointing).
 
 Unknown keys are errors, as is a `shared` entry that names no package and no planned target directory. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
 
@@ -94,6 +94,8 @@ shared = ["ssh"]
 `repos` (or repeated `-C`) runs several dotfiles repos in one combined plan. They are folded together as a single layout, so two repos can both contribute to `~/.config/nvim`: the directory becomes real and each repo's files are linked inside it. A target still belongs to one owner; two repos claiming the same file is a duplicate-target error naming both.
 
 Ownership is by repo root: a link is belay's when it points into any repo of the run. A run that only knows one repo never prunes another repo's links, and a combined run prunes a link only when no repo in the run still plans it.
+
+Folding covers exactly the repos in the run. Switching repo sets (for example a profile that lists only one of them, or a bare `-C`) can therefore turn a previously folded directory into a real-directory conflict: `~/.config` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
 
 Machine-specific links are expected to differ. A `[links]` entry whose source is missing is reported and skipped, and `[projects."PATH"]` can override a target's source per machine without touching the repo config.
 

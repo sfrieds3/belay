@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 
@@ -46,6 +48,13 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home string) ([]s
 		if seen[abs] {
 			continue
 		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%s: not a directory", abs)
+		}
 		seen[abs] = true
 		roots = append(roots, abs)
 	}
@@ -54,7 +63,7 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home string) ([]s
 
 // repoRuns loads each repo's config, merges the local config (globally and
 // per-repo), and applies the active profile's selection.
-func repoRuns(roots []string, local *manifest.Config, profile string, cliWith, cliPackages []string, home string) ([]repoRun, error) {
+func repoRuns(roots []string, local *manifest.Config, profile string, home string) ([]repoRun, error) {
 	runs := make([]repoRun, 0, len(roots))
 	for _, root := range roots {
 		cfg, err := manifest.Load(filepath.Join(root, manifest.RepoConfigRel))
@@ -75,14 +84,25 @@ func repoRuns(roots []string, local *manifest.Config, profile string, cliWith, c
 				}
 			}
 		}
-		with := append(append([]string{}, prof.With...), cliWith...)
-		packages := cliPackages
-		if len(packages) == 0 {
-			packages = prof.Packages
-		}
-		runs = append(runs, repoRun{Root: root, Config: cfg, With: with, Packages: packages})
+		runs = append(runs, repoRun{Root: root, Config: cfg, With: prof.With, Packages: prof.Packages})
 	}
 	return runs, nil
+}
+
+// profileDefined reports whether the active profile exists in the local config
+// or any repo config.
+func profileDefined(name string, local *manifest.Config, runs []repoRun) bool {
+	if local != nil {
+		if _, ok := local.Profiles[name]; ok {
+			return true
+		}
+	}
+	for _, r := range runs {
+		if _, ok := r.Config.Profiles[name]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // hasLinks reports whether a config carries link tables.

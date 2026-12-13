@@ -42,7 +42,8 @@ shared = ["ssh", "~/.local/bin"]  # a package name or a ~/target dir
 ```
 
 or drop a `.belay-shared` file in the source directory. Without this, a directory
-is linked whole when it can be.
+is linked whole when it can be. `shared` entries are global across the repos in a
+run.
 
 **Add a second repo (e.g. work dotfiles) in one command:**
 

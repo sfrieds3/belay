@@ -19,8 +19,9 @@ them, and `cmd/belay` is the CLI.
 - A link is ours only when it resolves lexically inside one of the run's repo
   roots. Never touch a real file/directory or a foreign symlink; report a
   conflict.
-- Folding is computed across every package of every repo, selected or not, so a
-  subset run (`belay nvim`) produces the same layout as a full run.
+- Folding is computed across every package of every repo in the run, selected
+  or not, so a subset run (`belay nvim`) produces the same layout as a full run
+  of the same repo set. Different repo sets can fold differently.
 - A target has one owner. Duplicate targets are errors that name both owners.
 - Pruning only removes our links that the full plan would not place, so a
   single-repo run never prunes another repo's links.
