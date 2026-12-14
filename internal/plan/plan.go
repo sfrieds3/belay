@@ -156,6 +156,9 @@ func Build(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(opts.Packages) == 0 {
+		l.selectAutomaticGroups(repos, selected)
+	}
 	p := &planner{
 		l:         l,
 		home:      home,
