@@ -30,7 +30,7 @@ func Status(opts Options) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	actions, err := p.actions(opts.NoPrune)
+	actions, err := p.actions()
 	if err != nil {
 		return nil, err
 	}

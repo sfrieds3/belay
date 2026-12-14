@@ -460,6 +460,62 @@ func TestMigrationRealToLink(t *testing.T) {
 	}
 }
 
+func TestRefoldAfterPackageRemoval(t *testing.T) {
+	repo, home := setup(t)
+	source := filepath.Join(repo, "a", "dot-config")
+	removed := filepath.Join(repo, "b")
+	write(t, filepath.Join(source, "app", "a.conf"), "a")
+	write(t, filepath.Join(source, "other", "keep.conf"), "keep")
+	write(t, filepath.Join(removed, "dot-config", "app", "b.conf"), "b")
+	run(t, build(t, repo, home, ""), repo)
+	if err := os.RemoveAll(removed); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, ".config")
+	stale := filepath.Join(target, "app", "b.conf")
+	// An unplanned link need not be dangling to be stale.
+	unplanned := filepath.Join(target, "app", "old.conf")
+	symlink(t, filepath.Join(source, "app", "a.conf"), unplanned)
+
+	p := build(t, repo, home, "", func(o *buildOpts) { o.NoPrune = true })
+	want(t, names(p, home), []string{"conflict ~/.config"})
+	p = build(t, repo, home, "")
+	want(t, names(p, home), []string{"replace ~/.config"})
+	run(t, p, repo)
+	if got, want := resolved(t, target), resolved(t, source); got != want {
+		t.Fatalf(".config resolves to %s, want %s", got, want)
+	}
+	for _, path := range []string{stale, unplanned} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("expected stale link %s to be gone, got %v", path, err)
+		}
+	}
+	want(t, names(build(t, repo, home, ""), home), nil)
+}
+
+func TestRefoldRejectsForeignLink(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "a", "dot-config", "app", "a.conf"), "a")
+	target := filepath.Join(home, ".config")
+	mkdir(t, target)
+	p := build(t, repo, home, "")
+	want(t, names(p, home), []string{"replace ~/.config"})
+
+	// A dangling link into a repo not in this run is still foreign, even
+	// when its path has no planned node.
+	foreign := filepath.Join(target, "app", "foreign.conf")
+	dest := filepath.Join(t.TempDir(), "other-repo", "missing.conf")
+	symlink(t, dest, foreign)
+	want(t, names(build(t, repo, home, ""), home), []string{"conflict ~/.config"})
+	res := apply.Run(p.Actions, []string{repo})
+	if res.Applied != 0 || len(res.Errors) != 1 {
+		t.Fatalf("expected stale replacement to be refused, got %+v", res)
+	}
+	if got := filepath.Join(filepath.Dir(foreign), readlink(t, foreign)); got != dest {
+		t.Fatalf("foreign link changed: got %s, want %s", got, dest)
+	}
+}
+
 func TestMigrationRealToLinkConflict(t *testing.T) {
 	repo, home := setup(t)
 	source := filepath.Join(repo, "nvim", "dot-config", "nvim")
@@ -922,19 +978,20 @@ func TestMultiRepoSelectionIsPerRepo(t *testing.T) {
 	repoA, repoB := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(repoA, "nvim", "dot-nvimrc"), "a")
 	write(t, filepath.Join(repoA, "other", "dot-other"), "a")
+	write(t, filepath.Join(repoA, "work", "demo", "dot-demo"), "a")
 	write(t, filepath.Join(repoB, "git", "dot-gitconfig"), "b")
+	write(t, filepath.Join(repoB, "work", "extra", "dot-extra"), "b")
 
-	cfgA, _ := manifest.Parse("")
-	cfgB, _ := manifest.Parse("")
+	cfg, _ := manifest.Parse("[optional.work]")
 	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{
-		{Root: repoA, Config: cfgA, Packages: []string{"nvim"}},
-		{Root: repoB, Config: cfgB},
+		{Root: repoA, Config: cfg, Packages: []string{"nvim"}, With: []string{"work"}},
+		{Root: repoB, Config: cfg},
 	}, Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Repo A is restricted by its profile; repo B keeps its defaults.
-	want(t, names(p, home), []string{"create ~/.gitconfig", "create ~/.nvimrc"})
+	// Repo A selects nvim and its work group; repo B keeps only its defaults.
+	want(t, names(p, home), []string{"create ~/.demo", "create ~/.gitconfig", "create ~/.nvimrc"})
 }
 
 func adoptOpt(o *buildOpts) { o.Adopt = true }

@@ -54,7 +54,8 @@ Flags:
       --color WHEN         color output: auto, always, never (default auto)
       --version            print the version
 
-Positional names restrict the plan to exactly those packages or groups.
+Positional names or profile packages replace the default selection.
+Groups from --with or a profile's with list are added to that selection.
 Status reports installed links and deployment issues without changing files.
 
 Exit codes: 0 ok, 1 changes pending (--check) or drift/broken links (status),
@@ -231,6 +232,9 @@ func deploy(stdout, stderr io.Writer, out, errs painter, home string, roots []st
 	if check {
 		switch {
 		case p.HasConflicts():
+			if !quiet {
+				fmt.Fprintf(stdout, "belay: %s conflicts\n", out.count(conflictCount(p.Actions), sgrRed))
+			}
 			return 2
 		case p.HasChanges():
 			if !quiet {
@@ -257,6 +261,19 @@ func deploy(stdout, stderr io.Writer, out, errs painter, home string, roots []st
 		return 2
 	}
 	return 0
+}
+
+// conflictCount reports how many planned actions cannot be applied because the
+// target already holds different content. A check reports it the way it reports
+// pending changes and a clean run, so every outcome ends with a summary line.
+func conflictCount(actions []plan.Action) int {
+	n := 0
+	for _, a := range actions {
+		if a.IsConflict() {
+			n++
+		}
+	}
+	return n
 }
 
 // localConfigPath returns the local config file: the flag, else
