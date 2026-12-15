@@ -47,7 +47,7 @@ func Status(opts Options) (*Report, error) {
 func (l *layout) inventory() ([]ObservedLink, error) {
 	s := linkInventory{l: l, owners: l.sourceOwners(), dirs: directoryScan{home: l.home, checked: map[string]bool{}}}
 	for dir := range l.inventoryDirs() {
-		if err := s.scanDir(dir); err != nil {
+		if err := s.scanDir(dir); l.stop(err) {
 			return nil, err
 		}
 	}
@@ -121,7 +121,7 @@ func (s *linkInventory) scanDir(dir string) error {
 		}
 		target := filepath.Join(dir, entry.Name())
 		_, inLayout := s.l.nodes[target]
-		if err := s.add(target, dir != s.l.home || inLayout || s.l.real[target]); err != nil {
+		if err := s.add(target, dir != s.l.home || inLayout || s.l.real[target]); s.l.stop(err) {
 			return err
 		}
 	}
@@ -133,18 +133,23 @@ func (s *linkInventory) scanExplicitTargets() error {
 		if pathWithin(cl.target, s.l.home) && cl.target != s.l.home {
 			continue // covered by the directory scan
 		}
-		info, err := os.Lstat(cl.target)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
+		if err := s.scanExplicitTarget(cl.target); s.l.stop(err) {
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			if err := s.add(cl.target, true); err != nil {
-				return err
-			}
-		}
+	}
+	return nil
+}
+
+func (s *linkInventory) scanExplicitTarget(target string) error {
+	info, err := os.Lstat(target)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return s.add(target, true)
 	}
 	return nil
 }

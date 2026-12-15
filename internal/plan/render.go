@@ -55,22 +55,12 @@ func (p *planner) renderActions() ([]Action, error) {
 // the generated directory on disk. It returns nil when nothing would change.
 func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action, error) {
 	genDir := filepath.Join(pkgDir, generatedDir)
-	for _, dir := range []string{filepath.Dir(genDir), genDir} {
-		info, err := os.Lstat(dir)
-		switch {
-		case err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()):
-			return nil, fmt.Errorf("%s: not a directory", dir)
-		case err != nil && !os.IsNotExist(err):
-			return nil, err
-		}
+	if err := checkGeneratedDir(genDir); err != nil {
+		return nil, err
 	}
 	files := map[string]RenderFile{}
 	for _, e := range entries {
-		text, err := p.l.fs.readFile(e.source)
-		if err != nil {
-			return nil, err
-		}
-		content, err := render.RenderText(e.source, string(text), p.l.data)
+		content, err := render.RenderFrom(e.source, p.l.data, p.l.fs.readFile)
 		if err != nil {
 			return nil, err
 		}
@@ -197,14 +187,23 @@ func Templates(opts Options, keep func(Template) bool) (map[string]Template, err
 		if keep != nil && !keep(entry) {
 			continue
 		}
-		text, err := p.l.fs.readFile(t.source)
-		if err != nil {
-			return nil, err
-		}
-		if entry.Content, err = render.RenderText(t.source, string(text), p.l.data); err != nil {
+		if entry.Content, err = render.RenderFrom(t.source, p.l.data, p.l.fs.readFile); err != nil {
 			return nil, err
 		}
 		out[t.target] = entry
 	}
 	return out, nil
+}
+
+func checkGeneratedDir(genDir string) error {
+	for _, dir := range []string{filepath.Dir(genDir), genDir} {
+		info, err := os.Lstat(dir)
+		switch {
+		case err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()):
+			return fmt.Errorf("%s: not a directory", dir)
+		case err != nil && !os.IsNotExist(err):
+			return err
+		}
+	}
+	return nil
 }

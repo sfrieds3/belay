@@ -18,10 +18,30 @@ type repoRun struct {
 	Packages []string
 }
 
+// Config paths (~ in repos/projects) always mean the user's home, never the
+// deployment --home.
+func configHome() string {
+	home := os.Getenv("HOME")
+	if home != "" {
+		if abs, err := filepath.Abs(home); err == nil {
+			return abs
+		}
+	}
+	return home
+}
+
+func repoSpecs(runs []repoRun) []plan.RepoSpec {
+	specs := make([]plan.RepoSpec, len(runs))
+	for i, r := range runs {
+		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
+	}
+	return specs
+}
+
 // repoRoots resolves the repos to run: explicit -C flags, else the active
 // profile's repos, else the local config's repos, else one repo found by
 // resolve.
-func repoRoots(dirs []string, local *manifest.Config, profile, home string) ([]string, error) {
+func repoRoots(dirs []string, local *manifest.Config, profile, home string, report func(error)) ([]string, error) {
 	var raw []string
 	switch {
 	case len(dirs) > 0:
@@ -40,20 +60,16 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home string) ([]s
 	seen := map[string]bool{}
 	roots := make([]string, 0, len(raw))
 	for _, r := range raw {
-		abs, err := filepath.Abs(manifest.ExpandHome(r, home))
+		abs, err := repoRoot(r, home)
 		if err != nil {
-			return nil, err
-		}
-		abs = filepath.Clean(abs)
-		if seen[abs] {
+			if report == nil {
+				return nil, err
+			}
+			report(err)
 			continue
 		}
-		info, err := os.Stat(abs)
-		if err != nil {
-			return nil, err
-		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("%s: not a directory", abs)
+		if seen[abs] {
+			continue
 		}
 		seen[abs] = true
 		roots = append(roots, abs)
@@ -61,32 +77,56 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home string) ([]s
 	return roots, nil
 }
 
+func repoRoot(path, home string) (string, error) {
+	abs, err := filepath.Abs(manifest.ExpandHome(path, home))
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s: not a directory", abs)
+	}
+	return abs, nil
+}
+
 // repoRuns loads each repo's config, merges the local config (globally and
 // per-repo), and applies the active profile's selection.
-func repoRuns(roots []string, local *manifest.Config, profile string, home string) ([]repoRun, error) {
+func repoRuns(roots []string, local *manifest.Config, profile, home string, report func(error)) ([]repoRun, error) {
 	runs := make([]repoRun, 0, len(roots))
 	for _, root := range roots {
 		cfg, err := manifest.Load(filepath.Join(root, manifest.RepoConfigRel))
 		if err != nil {
-			return nil, err
+			if report == nil {
+				return nil, err
+			}
+			report(err)
+			cfg = manifest.Default()
 		}
 		cfg.Merge(local)
 		if local != nil {
 			cfg.Merge(local.ProjectFor(root, home))
 		}
-		var prof manifest.Profile
-		if profile != "" {
-			prof = cfg.Profiles[profile]
-			if local != nil {
-				if lp, ok := local.Profiles[profile]; ok {
-					prof.With = append(append([]string{}, lp.With...), prof.With...)
-					prof.Packages = append(append([]string{}, lp.Packages...), prof.Packages...)
-				}
-			}
-		}
+		prof := repoProfile(cfg, local, profile)
 		runs = append(runs, repoRun{Root: root, Config: cfg, With: prof.With, Packages: prof.Packages})
 	}
 	return runs, nil
+}
+
+func repoProfile(cfg, local *manifest.Config, name string) manifest.Profile {
+	if name == "" {
+		return manifest.Profile{}
+	}
+	prof := cfg.Profiles[name]
+	if local != nil {
+		if lp, ok := local.Profiles[name]; ok {
+			prof.With = append(append([]string{}, lp.With...), prof.With...)
+			prof.Packages = append(append([]string{}, lp.Packages...), prof.Packages...)
+		}
+	}
+	return prof
 }
 
 // profileDefined reports whether the active profile exists in the local config

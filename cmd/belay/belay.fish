@@ -10,18 +10,18 @@ end
 
 complete -c belay -s C -l dir -d 'repo root' -r -a '(__fish_complete_directories)'
 complete -c belay -l home -d 'target home' -r -a '(__fish_complete_directories)'
-complete -c belay -s w -l with -n 'not __belay_is_unlink' -d 'add an optional group to the selection' -r -a '(belay --names 2>/dev/null; echo all)'
+complete -c belay -s w -l with -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'add an optional group to the selection' -r -a '(belay --names 2>/dev/null; echo all)'
 complete -c belay -s p -l profile -d 'active profile' -r
 complete -c belay -l local-config -d 'local config file' -r -F
 complete -c belay -l no-local -d 'skip the local config'
-complete -c belay -s n -l check -d 'dry run: print the plan'
-complete -c belay -l no-prune -n 'not __belay_is_unlink' -d 'do not remove stale links'
-complete -c belay -l adopt -n 'not __belay_is_unlink' -d 'adopt existing real files into the repo'
+complete -c belay -s n -l check -n 'not __fish_seen_subcommand_from doctor' -d 'dry run: print the plan'
+complete -c belay -l no-prune -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'do not remove stale links'
+complete -c belay -l adopt -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'adopt existing real files into the repo'
 complete -c belay -s q -l quiet -d 'only print changes and errors'
-complete -c belay -l json -n 'not __fish_seen_subcommand_from status completion' -d 'print the result as JSON'
+complete -c belay -l json -n 'not __fish_seen_subcommand_from status doctor completion' -d 'print the result as JSON'
 complete -c belay -l diff -n '__fish_seen_subcommand_from render' -d 'show a diff instead of the rendered file'
 complete -c belay -l show -n '__fish_seen_subcommand_from vars' -d 'show variable values'
-complete -c belay -l names -d 'print package and group names'
+complete -c belay -l names -n 'not __fish_seen_subcommand_from doctor' -d 'print package and group names'
 complete -c belay -l color -d 'color output' -r -a 'auto always never'
 complete -c belay -l version -d 'print the version'
 complete -c belay -s h -l help -d 'show help'
@@ -45,13 +45,14 @@ end
 complete -c belay -f -n '__fish_use_subcommand' -a add -d 'move a file into a package and link it'
 complete -c belay -f -n '__fish_use_subcommand' -a completion -d 'print a shell completion script'
 complete -c belay -f -n '__fish_use_subcommand' -a status -d 'inspect deployed links without changing files'
+complete -c belay -f -n '__fish_use_subcommand' -a doctor -d 'report layout problems without changing files'
 complete -c belay -f -n '__fish_use_subcommand' -a unlink -d 'remove deployed package or group links'
 complete -c belay -f -n '__fish_use_subcommand' -a render -d 'print rendered templates without writing'
 complete -c belay -f -n '__fish_use_subcommand' -a vars -d 'list merged template variable sets'
 complete -c belay -f -a 'zsh bash fish' -n '__fish_seen_subcommand_from completion'
 complete -c belay -F -n '__fish_seen_subcommand_from add; and test (__belay_add_npos) -eq 0'
 function __belay_wants_names
-    if __belay_is_unlink; or __fish_seen_subcommand_from completion
+    if __belay_is_unlink; or __fish_seen_subcommand_from doctor completion
         return 1
     end
     if __fish_seen_subcommand_from add

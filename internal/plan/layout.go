@@ -73,6 +73,7 @@ type layout struct {
 	dirs      map[owner]string // package directory by owner
 	templates []templateEntry  // selected .tmpl files and the links they feed
 	data      render.Context   // template data for this run
+	report    func(error)      // doctor continues after reporting recoverable errors
 }
 
 type linkEntry struct {
@@ -101,7 +102,7 @@ func groupLinksOwner(group string) string { return "optional." + group }
 // with at least one dot-* entry (excluding every optional group's directory),
 // plus the same one level down inside each optional group's directory. A
 // group directory need not exist.
-func discover(fsys *overlay, repo string, groups map[string]manifest.Group) ([]Package, error) {
+func discover(fsys *overlay, repo string, groups map[string]manifest.Group, report func(error)) ([]Package, error) {
 	groupNames := make([]string, 0, len(groups))
 	groupDirs := map[string]bool{}
 	for name := range groups {
@@ -148,22 +149,25 @@ func discover(fsys *overlay, repo string, groups map[string]manifest.Group) ([]P
 			}
 			ok, err := hasDotEntry(fsys, dir)
 			if err != nil {
-				return err
+				if stopOnError(report, err) {
+					return err
+				}
+				continue
 			}
 			if !ok {
 				continue
 			}
-			if err := add(e.Name(), dir, group); err != nil {
+			if err := add(e.Name(), dir, group); stopOnError(report, err) {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := scan(repo, ""); err != nil {
+	if err := scan(repo, ""); stopOnError(report, err) {
 		return nil, err
 	}
 	for _, name := range groupNames {
-		if err := scan(filepath.Join(repo, groups[name].DirFor(name)), name); err != nil {
+		if err := scan(filepath.Join(repo, groups[name].DirFor(name)), name); stopOnError(report, err) {
 			return nil, err
 		}
 	}
@@ -276,7 +280,7 @@ func parseAlternate(name, goos, hostname string) (alternate, error) {
 // beats the plain name, and a name whose variants all fail to match is dropped.
 // The second result reports whether any alternate or template was present,
 // which keeps its directory from being linked whole.
-func selectAlternates(alts []alternate) ([]alternate, bool, error) {
+func (l *layout) selectAlternates(source string, alts []alternate) ([]alternate, bool, error) {
 	best := map[string]alternate{}
 	var order []string
 	split := false
@@ -292,7 +296,11 @@ func selectAlternates(alts []alternate) ([]alternate, bool, error) {
 		}
 		chosen, err := pickVariant(cur, a)
 		if err != nil {
-			return nil, false, err
+			err = fmt.Errorf("%s: %w", source, err)
+			if l.stop(err) {
+				return nil, false, err
+			}
+			continue
 		}
 		best[a.name] = chosen
 	}
@@ -413,9 +421,9 @@ func (l *layout) walkChildren(ri int, pkg, source, target string, filter func(st
 	if err != nil {
 		return err
 	}
-	selected, split, err := selectAlternates(alts)
+	selected, split, err := l.selectAlternates(source, alts)
 	if err != nil {
-		return fmt.Errorf("%s: %w", source, err)
+		return err
 	}
 	if split {
 		if n, ok := l.nodes[target]; ok {
@@ -428,7 +436,7 @@ func (l *layout) walkChildren(ri int, pkg, source, target string, filter func(st
 		if a.template {
 			pkgDir := l.dirs[o]
 			generated := generatedPath(pkgDir, source, a.name)
-			if err := l.register(child, generated, false, o); err != nil {
+			if err := l.register(child, generated, false, o); l.stop(err) {
 				return err
 			}
 			l.templates = append(l.templates, templateEntry{
@@ -440,7 +448,7 @@ func (l *layout) walkChildren(ri int, pkg, source, target string, filter func(st
 			})
 			continue
 		}
-		if err := l.walk(ri, pkg, filepath.Join(source, a.file), child); err != nil {
+		if err := l.walk(ri, pkg, filepath.Join(source, a.file), child); l.stop(err) {
 			return err
 		}
 	}
@@ -482,26 +490,29 @@ func (l *layout) readAlternates(ri int, source string, filter func(string) bool)
 		if filter != nil && !filter(e.Name()) {
 			continue
 		}
-		// Junk matches the name as written (so skip = ["*.tmpl"] can opt a
-		// repo out of templates) and the deploy name (so a selector does not
-		// hide it).
-		if skipped, err := junk(e.Name(), l.cfgs[ri].Skip); err != nil {
-			return nil, err
-		} else if skipped {
-			continue
-		}
-		a, err := l.parseEntry(source, e.Name())
-		if err != nil {
+		a, keep, err := l.readAlternate(ri, source, e.Name())
+		if l.stop(err) {
 			return nil, err
 		}
-		if skipped, err := junk(a.name, l.cfgs[ri].Skip); err != nil {
-			return nil, err
-		} else if skipped {
-			continue
+		if keep {
+			alts = append(alts, a)
 		}
-		alts = append(alts, a)
 	}
 	return alts, nil
+}
+
+func (l *layout) readAlternate(ri int, source, name string) (alternate, bool, error) {
+	// Junk matches the name as written (so skip = ["*.tmpl"] opts out of
+	// templates) and the deploy name (so a selector does not hide it).
+	if skipped, err := junk(name, l.cfgs[ri].Skip); skipped || err != nil {
+		return alternate{}, false, err
+	}
+	a, err := l.parseEntry(source, name)
+	if err != nil {
+		return alternate{}, false, err
+	}
+	skipped, err := junk(a.name, l.cfgs[ri].Skip)
+	return a, !skipped && err == nil, err
 }
 
 // parseEntry splits one entry name and rejects a .tmpl directory: templates
@@ -584,7 +595,7 @@ type RepoSpec struct {
 
 // buildLayout maps every package of every repo into home and folds the result
 // across all of them.
-func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]map[string]any) (*layout, error) {
+func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]map[string]any, report func(error)) (*layout, error) {
 	l := &layout{
 		fs:       fsys,
 		home:     home,
@@ -594,10 +605,11 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]m
 		goos:     runtime.GOOS,
 		hostname: machineHostname(),
 		dirs:     map[owner]string{},
+		report:   report,
 	}
 	l.data = render.Machine(home)
 	l.data.Vars = vars
-	for ri, rs := range repos {
+	for _, rs := range repos {
 		cfg := rs.Config
 		if cfg == nil {
 			cfg = manifest.Default()
@@ -609,46 +621,14 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]m
 			groups[name] = true
 		}
 		l.groups = append(l.groups, groups)
-		pkgs, err := discover(fsys, rs.Root, cfg.Optional)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", Abbrev(rs.Root, home), err)
-		}
-		for i := range pkgs {
-			pkgs[i].Repo = ri
-		}
-		l.pkgs = append(l.pkgs, pkgs...)
-		for _, pkg := range pkgs {
-			l.dirs[owner{repo: ri, name: pkg.Name}] = pkg.Dir
-		}
-		for _, pkg := range pkgs {
-			if err := l.walkChildren(ri, pkg.Name, pkg.Dir, home, func(name string) bool {
-				return strings.HasPrefix(name, "dot-")
-			}); err != nil {
-				return nil, err
-			}
-		}
-		config, err := l.resolveConfigLinks(ri, cfg)
-		if err != nil {
-			return nil, err
-		}
-		l.config = append(l.config, config...)
 	}
-	seen := map[string]owner{}
-	for _, cl := range l.config {
-		if prev, ok := seen[cl.target]; ok {
-			return nil, l.duplicateTarget(cl.target, prev, cl.owner)
+	for ri, root := range l.repos {
+		if err := l.addRepo(ri, root); err != nil {
+			return nil, err
 		}
-		seen[cl.target] = cl.owner
 	}
-	for _, cl := range l.config {
-		info, err := fsys.lstat(cl.source)
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		isDir := err == nil && info.IsDir()
-		if err := l.register(cl.target, cl.source, isDir, cl.owner); err != nil {
-			return nil, err
-		}
+	if err := l.registerConfigLinks(); err != nil {
+		return nil, err
 	}
 	for target := range l.nodes {
 		l.children[filepath.Dir(target)] = append(l.children[filepath.Dir(target)], target)
@@ -661,6 +641,68 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]m
 	}
 	l.place()
 	return l, nil
+}
+
+func (l *layout) addRepo(ri int, root string) error {
+	cfg := l.cfgs[ri]
+	pkgs, err := discover(l.fs, root, cfg.Optional, l.repoReporter(root))
+	if err != nil {
+		err = fmt.Errorf("%s: %w", Abbrev(root, l.home), err)
+		if l.stop(err) {
+			return err
+		}
+	}
+	for i := range pkgs {
+		pkgs[i].Repo = ri
+	}
+	l.pkgs = append(l.pkgs, pkgs...)
+	for _, pkg := range pkgs {
+		l.dirs[owner{repo: ri, name: pkg.Name}] = pkg.Dir
+	}
+	for _, pkg := range pkgs {
+		if err := l.walkChildren(ri, pkg.Name, pkg.Dir, l.home, func(name string) bool {
+			return strings.HasPrefix(name, "dot-")
+		}); l.stop(err) {
+			return err
+		}
+	}
+	config, err := l.resolveConfigLinks(ri, cfg)
+	if err != nil {
+		return err
+	}
+	l.config = append(l.config, config...)
+	return nil
+}
+
+func (l *layout) registerConfigLinks() error {
+	seen := map[string]owner{}
+	unique := l.config[:0]
+	for _, cl := range l.config {
+		if prev, ok := seen[cl.target]; ok {
+			err := l.duplicateTarget(cl.target, prev, cl.owner)
+			if l.stop(err) {
+				return err
+			}
+			continue
+		}
+		seen[cl.target] = cl.owner
+		unique = append(unique, cl)
+	}
+	l.config = unique
+	for _, cl := range l.config {
+		info, err := l.fs.lstat(cl.source)
+		if err != nil && !os.IsNotExist(err) {
+			if l.stop(err) {
+				return err
+			}
+			continue
+		}
+		isDir := err == nil && info.IsDir()
+		if err := l.register(cl.target, cl.source, isDir, cl.owner); l.stop(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // configLabel names a repo's config file for error messages.
@@ -684,42 +726,8 @@ func (l *layout) decideReal() error {
 	}
 	// Rule 3b: config shared entries. Entries are global across the run: a
 	// package name may live in any repo, and a path may be planned by any.
-	seenShared := map[string]bool{}
-	for ri, cfg := range l.cfgs {
-		for _, entry := range cfg.Shared {
-			if seenShared[entry] {
-				continue
-			}
-			seenShared[entry] = true
-			switch {
-			case entry == "~" || strings.HasPrefix(entry, "~/"):
-				target := filepath.Join(l.home, strings.TrimPrefix(strings.TrimPrefix(entry, "~"), "/"))
-				if target == l.home {
-					continue // home is always real
-				}
-				if n, ok := l.nodes[target]; ok && n.isDir {
-					l.real[target] = true
-				} else {
-					return fmt.Errorf("%s: shared entry %q matches no package or planned directory", l.configLabel(ri), entry)
-				}
-			default:
-				found := false
-				for target, n := range l.nodes {
-					if !n.isDir {
-						continue
-					}
-					for o := range n.pkgs {
-						if !o.isConfig() && o.name == entry {
-							l.real[target] = true
-							found = true
-						}
-					}
-				}
-				if !found {
-					return fmt.Errorf("%s: shared entry %q matches no package or planned directory", l.configLabel(ri), entry)
-				}
-			}
-		}
+	if err := l.applyShared(); err != nil {
+		return err
 	}
 	// Rule 3c: a directory holding ## alternates or templates is always real:
 	// a whole-directory link would expose the variant names or .tmpl suffix.
@@ -767,6 +775,50 @@ func (l *layout) decideReal() error {
 		}
 	}
 	return nil
+}
+
+func (l *layout) applyShared() error {
+	seen := map[string]bool{}
+	for ri, cfg := range l.cfgs {
+		for _, entry := range cfg.Shared {
+			if seen[entry] {
+				continue
+			}
+			seen[entry] = true
+			if l.markShared(entry) {
+				continue
+			}
+			err := fmt.Errorf("%s: shared entry %q matches no package or planned directory", l.configLabel(ri), entry)
+			if l.stop(err) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (l *layout) markShared(entry string) bool {
+	if entry == "~" || strings.HasPrefix(entry, "~/") {
+		target := filepath.Clean(expandConfigPath(entry, l.home))
+		if target == l.home || l.nodes[target] != nil && l.nodes[target].isDir {
+			l.real[target] = true
+			return true
+		}
+		return false
+	}
+	found := false
+	for target, n := range l.nodes {
+		if !n.isDir {
+			continue
+		}
+		for o := range n.pkgs {
+			if !o.isConfig() && o.name == entry {
+				l.real[target] = true
+				found = true
+			}
+		}
+	}
+	return found
 }
 
 // place records every link the folded layout makes: whole directories at their
