@@ -45,7 +45,7 @@ The layout is decided from the repo, across all packages (default and optional g
 - it is an ancestor of a real directory;
 - it is an ancestor of an explicit config link target (see below);
 - a descendant needs `dot-` renaming (a whole-directory link would expose the `dot-` name);
-- it holds a `##` alternate, even one that did not match (a whole-directory link would expose the variant names).
+- it holds a `##` alternate or a `.tmpl` template, even one that did not match or select (a whole-directory link would expose the variant names or the `.tmpl` suffix).
 
 Every other directory is linked whole at its highest non-real level, and files whose parent is real are linked individually. Because unselected packages count too, `belay nvim` and `belay -w work` always produce the same layout.
 
@@ -149,6 +149,41 @@ belay unlink demo work
 - `--adopt --check` prints the adopt actions with `>` and changes nothing.
 - Adopting writes into the repo, so review and commit the result (`git status` in the repo shows the adopted files).
 
+## Templates
+
+A file whose name ends in `.tmpl` is rendered with Go `text/template` before it deploys, and the link points at the rendered copy: `git/dot-gitconfig.tmpl` deploys as `~/.gitconfig`.
+
+Rendered output goes to `<package>/.belay/generated/<source path>`, inside the repo, so belay still owns the link. The generated directory is rewritten on every run and kept out of git by a `.belay/.gitignore` belay writes; edit the template, never the generated file.
+
+Templates see the machine and the variable sets:
+
+| Value | Meaning |
+| --- | --- |
+| `{{ .OS }}` | `runtime.GOOS` (`darwin`, `linux`, ...) |
+| `{{ .Arch }}` | `runtime.GOARCH` |
+| `{{ .Hostname }}` | `os.Hostname()` |
+| `{{ .User }}` | login name |
+| `{{ .Home }}` | the target home |
+| `{{ .Vars.NAME.KEY }}` | a variable from `NAME.toml` |
+
+Variables come from `<repo>/.belay/vars/<name>.toml` (committed defaults) and `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (per-machine overrides), merged in that order: every repo in run order (a later repo wins), then the local directory, which follows `--local-config` and is skipped by `--no-local`. Tables merge key by key; everything else is replaced. A missing variable is an error, never an empty string. Repo defaults are public, so secrets belong in the local file.
+
+```toml
+# ~/.config/belay/vars/personal.toml
+email = "demo@example.com"
+```
+
+```
+# git/dot-gitconfig.tmpl
+[user]
+  email = {{ .Vars.personal.email }}
+  editor = {{ if eq .OS "darwin" }}nvim{{ else }}vim{{ end }}
+```
+
+`.tmpl` composes with `##` alternates: `.tmpl` is stripped first, then the selector, so `dot-gitconfig##os.darwin.tmpl` is the darwin variant, rendered. Only regular files render; a directory named `*.tmpl` is an error, and a static entry and a template entry deploying to the same target are a duplicate. A repo that already holds literal `*.tmpl` files can opt out with `skip = ["*.tmpl"]`.
+
+`belay render TARGET|PACKAGE` prints what would deploy, writing nothing: a target path (`~/.gitconfig`) or a package name (every template it deploys), with `--diff` to compare against the generated file. `belay vars` lists the merged sets with values redacted; `--show` reveals them and `--json` prints either.
+
 ## Usage
 
 ```
@@ -156,6 +191,8 @@ belay [flags] [PACKAGE|GROUP...]
 belay status [flags] [PACKAGE|GROUP...]
 belay unlink [flags] PACKAGE|GROUP...
 belay add [flags] PATH PACKAGE
+belay render [flags] TARGET|PACKAGE...
+belay vars [flags]
 belay completion (zsh|bash|fish)
 
   -C, --dir DIR            repo root to run (repeatable; default: the repos in
@@ -174,7 +211,10 @@ belay completion (zsh|bash|fish)
       --adopt              adopt existing real files and directories into the
                            repo instead of conflicting
   -q, --quiet              only print changes and errors
-      --json               print the deploy or unlink plan/result as JSON
+      --json               print the deploy, unlink, render, or vars result as
+                           JSON
+      --diff               render: show a diff instead of the file
+      --show               vars: show values (they may be secrets)
       --names              print package and group names (for completion)
       --color WHEN         color output: auto, always, never (default auto)
       --version            print the version
@@ -182,7 +222,7 @@ belay completion (zsh|bash|fish)
 
 Positional names or profile `packages` replace the default selection. Groups from `--with` or a profile’s `with` list are added whether the selection is default or explicit. For example, `belay -w work nvim` selects `nvim` and the `work` group, not the other default packages. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
 
-Output is one line per action: `+` create, `~` relink or migrate, `>` adopt, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
+Output is one line per action: `+` create, `~` relink, migrate, or render, `>` adopt, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
 
 Exit codes: `0` ok or in sync, `1` changes pending (`--check`), `2` conflicts or errors. See below for `status`.
 
@@ -200,6 +240,8 @@ Use `belay --check --json` to preview changes without writing files, or `belay -
 ```
 
 `mode` is `check` or `apply`. `actions` is the ordered plan in both modes, not a list of successful operations. Each action has a `type` (`create`, `relink`, `migrate`, `replace`, `adopt`, `prune`, `unlink`, `rmdir`, `conflict`, or `missing`), an absolute `target`, an absolute `source` when applicable, and a human-readable `detail`. An inapplicable source or detail is an empty string.
+
+`belay render --json` prints an array of rendered templates (`target`, `source`, `generated`, `package`, `content`) and `belay vars --json` prints the merged sets as an object of set name to key/value; both are separate shapes from the deploy report above, and vars values are redacted unless `--show`.
 
 `summary.changes` counts planned change actions, excluding conflicts and missing-source no-ops. `summary.applied` counts change actions that completed successfully (always zero with `--check`). `summary.conflicts` counts planned conflicts; `summary.errors` counts apply failures, whose messages appear in the top-level `errors` array. Empty arrays are `[]`. Exit codes are unchanged: check mode returns `1` for pending changes, and either mode can return `2` with a valid report. If arguments, configuration, or planning fail before a report can be produced, belay writes the diagnostic to stderr instead.
 

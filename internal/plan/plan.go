@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -36,7 +37,17 @@ const (
 	// Missing is a config link whose source does not exist. It changes
 	// nothing and is not an error.
 	Missing ActionType = "missing"
+	// Render syncs a package's generated directory to its rendered
+	// templates. Target is the directory and Files the desired content.
+	Render ActionType = "render"
 )
+
+// RenderFile is one file a Render action writes: its content and permission
+// bits, taken from the template.
+type RenderFile struct {
+	Content []byte
+	Mode    fs.FileMode
+}
 
 // Action is one planned filesystem change.
 type Action struct {
@@ -45,12 +56,15 @@ type Action struct {
 	Source string
 	Detail string
 	Home   string // trusted home root for unlink actions
+	// Files is a Render action's desired directory content, keyed by path
+	// relative to Target. It is never serialized.
+	Files map[string]RenderFile
 }
 
 // Changed reports whether applying the action modifies the filesystem.
 func (a Action) Changed() bool {
 	switch a.Type {
-	case Create, Relink, Migrate, Replace, Adopt, Prune, UnlinkLink, RemoveDir:
+	case Create, Relink, Migrate, Replace, Adopt, Prune, UnlinkLink, RemoveDir, Render:
 		return true
 	}
 	return false
@@ -78,6 +92,8 @@ type Options struct {
 	// its source as already holding the target's contents and adopts the
 	// target (and any real entries below it) instead of conflicting.
 	Pending *Pending
+	// Vars are the merged template variable sets (.Vars in a template).
+	Vars map[string]map[string]any
 }
 
 // Plan is an ordered set of actions.
@@ -178,7 +194,7 @@ func newPlanner(opts Options) (*planner, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := buildLayout(repos, home, newOverlay(opts.Pending))
+	l, err := buildLayout(repos, home, newOverlay(opts.Pending), opts.Vars)
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +240,10 @@ type planner struct {
 }
 
 func (p *planner) actions() ([]Action, error) {
+	renderActions, err := p.renderActions()
+	if err != nil {
+		return nil, err
+	}
 	var dirActions []Action
 	required := p.l.requiredDirs(p.selected)
 	dirs := make([]string, 0, len(required))
@@ -302,7 +322,8 @@ func (p *planner) actions() ([]Action, error) {
 		return linkActions[i].Target < linkActions[j].Target
 	})
 
-	actions := append(dirActions, linkActions...)
+	actions := append(renderActions, dirActions...)
+	actions = append(actions, linkActions...)
 	if !p.noPrune {
 		pruned, err := p.prune()
 		if err != nil {

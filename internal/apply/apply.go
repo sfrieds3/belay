@@ -23,6 +23,7 @@ type Result struct {
 // manages; links into any of them are stored relative, others absolute.
 func Run(actions []plan.Action, roots []string) Result {
 	var res Result
+	var failedRender []string
 	for _, a := range actions {
 		if a.IsConflict() {
 			res.Conflicts++
@@ -33,7 +34,14 @@ func Run(actions []plan.Action, roots []string) Result {
 			// nothing here, so it is neither applied nor an error.
 			continue
 		}
+		// Never link to a generated tree this run failed to write.
+		if a.Source != "" && withinAny(a.Source, failedRender) {
+			continue
+		}
 		if err := one(a, roots); err != nil {
+			if a.Type == plan.Render {
+				failedRender = append(failedRender, a.Target)
+			}
 			res.Errors = append(res.Errors, fmt.Errorf("%s %s: %w", a.Type, a.Target, err))
 			continue
 		}
@@ -72,6 +80,8 @@ func one(a plan.Action, roots []string) error {
 		return prune(a.Target, roots, "")
 	case plan.UnlinkLink, plan.RemoveDir:
 		return unlink(a, roots)
+	case plan.Render:
+		return syncGenerated(a)
 	}
 	return fmt.Errorf("unknown action %q", a.Type)
 }

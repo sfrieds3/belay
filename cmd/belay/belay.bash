@@ -9,7 +9,7 @@ _belay() {
   local cur prev names flags
   cur=${COMP_WORDS[COMP_CWORD]}
   prev=${COMP_WORDS[COMP_CWORD-1]}
-  flags="-C --dir --home -p --profile --local-config --no-local -n --check -q --quiet --names --color --version --help"
+  flags="-C --dir --home -p --profile --local-config --no-local -n --check -q --quiet --names --color --version --help --diff --show"
   if [[ ${COMP_WORDS[1]} == unlink ]]; then
     names=$(belay unlink --names 2>/dev/null)
   else
@@ -32,7 +32,7 @@ _belay() {
     if [[ $cur == -* ]]; then
       COMPREPLY=($(compgen -W "$flags" -- "$cur"))
     else
-      COMPREPLY=($(compgen -W "add completion status unlink $names" -- "$cur"))
+      COMPREPLY=($(compgen -W "add completion status unlink render vars $names" -- "$cur"))
     fi
     return
   fi

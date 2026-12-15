@@ -11,7 +11,7 @@ _belay() {
   local -a names flags
   flags=(
     -C --dir --home -p --profile --local-config --no-local -n --check
-    -q --quiet --names --color --version --help
+    -q --quiet --names --color --version --help --diff --show
   )
   if [[ ${words[2]} == unlink ]]; then
     names=(${(f)"$(belay unlink --names 2>/dev/null)"})
@@ -41,6 +41,8 @@ _belay() {
         'completion:print a shell completion script'
         'status:inspect deployed links without changing files'
         'unlink:remove deployed package or group links'
+        'render:print rendered templates without writing'
+        'vars:list merged template variable sets'
       )
       _describe -t command 'command' commands
       _describe -t name 'package or group' names

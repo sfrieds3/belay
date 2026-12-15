@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/sfrieds3/belay/internal/manifest"
+	"github.com/sfrieds3/belay/internal/render"
 )
 
 // Package is one deployable package directory.
@@ -42,7 +43,7 @@ type node struct {
 	isDir  bool
 	pkgs   map[owner]bool
 	marker bool // a .belay-shared file sits in the source directory
-	alt    bool // the source directory holds ## alternates
+	split  bool // the source directory holds ## alternates or .tmpl templates
 	config bool // contributed by a config link, not a package
 }
 
@@ -56,19 +57,22 @@ type configLink struct {
 // layout is the fully folded tree for every package of every repo, selected or
 // not.
 type layout struct {
-	repos    []string
-	cfgs     []*manifest.Config
-	home     string
-	pkgs     []Package
-	groups   []map[string]bool // per repo
-	nodes    map[string]*node
-	children map[string][]string // parent target -> child targets
-	real     map[string]bool
-	links    map[string]linkEntry // every placement the full layout makes
-	config   []configLink
-	fs       *overlay // repo reads, with any pending move applied
-	goos     string   // the machine alternates and when conditions match
-	hostname string
+	repos     []string
+	cfgs      []*manifest.Config
+	home      string
+	pkgs      []Package
+	groups    []map[string]bool // per repo
+	nodes     map[string]*node
+	children  map[string][]string // parent target -> child targets
+	real      map[string]bool
+	links     map[string]linkEntry // every placement the full layout makes
+	config    []configLink
+	fs        *overlay // repo reads, with any pending move applied
+	goos      string   // the machine alternates and when conditions match
+	hostname  string
+	dirs      map[owner]string // package directory by owner
+	templates []templateEntry  // selected .tmpl files and the links they feed
+	data      render.Context   // template data for this run
 }
 
 type linkEntry struct {
@@ -77,6 +81,15 @@ type linkEntry struct {
 	isDir  bool
 	pkg    owner
 	config bool
+}
+
+// templateEntry is one selected .tmpl file and the link it feeds.
+type templateEntry struct {
+	owner     owner
+	pkg       string // package directory
+	source    string // the .tmpl file
+	generated string // where its rendered output lives
+	target    string // the deployed target
 }
 
 // Config link owners. They share the selection namespace with package names.
@@ -190,14 +203,22 @@ func mapName(name string) string {
 // altSuffix marks a machine-specific variant: dot-gitconfig##os.darwin.
 const altSuffix = "##"
 
-// alternate is one directory entry split into the name that deploys and an
-// optional machine selector.
+// templateSuffix marks a file rendered at plan time: dot-gitconfig.tmpl.
+const templateSuffix = ".tmpl"
+
+// generatedDir holds rendered templates, relative to a package. It is inside
+// the repo root, so links to it stay belay's by the usual ownership rule.
+const generatedDir = ".belay/generated"
+
+// alternate is one directory entry split into the name that deploys, an
+// optional machine selector, and whether it is a template.
 type alternate struct {
-	file  string // the name on disk, selector included
-	name  string // the name that deploys
-	kind  string // "", "os" or "host"
-	value string
-	match bool
+	file     string // the name on disk, selector and .tmpl included
+	name     string // the name that deploys
+	kind     string // "", "os" or "host"
+	value    string
+	match    bool
+	template bool // the entry ends in .tmpl and is rendered
 }
 
 // priority ranks a matching variant: host beats os beats the plain name.
@@ -211,12 +232,23 @@ func (a alternate) priority() int {
 	return 0
 }
 
-// parseAlternate splits a name at the first ## into a deploy name and a
-// selector. A name without ## is plain and always deploys.
+// parseAlternate splits a name into its deploy name, selector and template
+// flag. A trailing .tmpl is stripped first, then the first ## splits off a
+// selector, so dot-gitconfig##os.darwin.tmpl is the darwin variant, rendered.
 func parseAlternate(name, goos, hostname string) (alternate, error) {
-	base, selector, ok := strings.Cut(name, altSuffix)
+	a := alternate{file: name}
+	base := name
+	if strings.HasSuffix(base, templateSuffix) {
+		base = strings.TrimSuffix(base, templateSuffix)
+		a.template = true
+	}
+	base, selector, ok := strings.Cut(base, altSuffix)
 	if !ok {
-		return alternate{file: name, name: name}, nil
+		if base == "" {
+			return alternate{}, fmt.Errorf("no file name before %q", templateSuffix)
+		}
+		a.name = base
+		return a, nil
 	}
 	if base == "" {
 		return alternate{}, fmt.Errorf("no file name before %q", altSuffix)
@@ -228,7 +260,7 @@ func parseAlternate(name, goos, hostname string) (alternate, error) {
 	if !ok || value == "" {
 		return alternate{}, fmt.Errorf("want %sos.NAME or %shost.NAME, got %q", altSuffix, altSuffix, selector)
 	}
-	a := alternate{file: name, name: base, kind: kind, value: value}
+	a.name, a.kind, a.value = base, kind, value
 	switch kind {
 	case "os":
 		a.match = value == goos
@@ -242,15 +274,15 @@ func parseAlternate(name, goos, hostname string) (alternate, error) {
 
 // selectAlternates keeps at most one variant per deploy name: host beats os
 // beats the plain name, and a name whose variants all fail to match is dropped.
-// The second result reports whether any alternate was present, which keeps its
-// directory from being linked whole.
+// The second result reports whether any alternate or template was present,
+// which keeps its directory from being linked whole.
 func selectAlternates(alts []alternate) ([]alternate, bool, error) {
 	best := map[string]alternate{}
 	var order []string
-	any := false
+	split := false
 	for _, a := range alts {
-		if a.kind != "" {
-			any = true
+		if a.kind != "" || a.template {
+			split = true
 		}
 		cur, seen := best[a.name]
 		if !seen {
@@ -258,14 +290,11 @@ func selectAlternates(alts []alternate) ([]alternate, bool, error) {
 			best[a.name] = a
 			continue
 		}
-		switch {
-		case !a.match || cur.match && cur.priority() > a.priority():
-			// keep cur
-		case !cur.match || a.priority() > cur.priority():
-			best[a.name] = a
-		default:
-			return nil, false, fmt.Errorf("alternates %s and %s both match this machine", cur.file, a.file)
+		chosen, err := pickVariant(cur, a)
+		if err != nil {
+			return nil, false, err
 		}
+		best[a.name] = chosen
 	}
 	out := make([]alternate, 0, len(order))
 	for _, name := range order {
@@ -273,7 +302,7 @@ func selectAlternates(alts []alternate) ([]alternate, bool, error) {
 			out = append(out, a)
 		}
 	}
-	return out, any, nil
+	return out, split, nil
 }
 
 func junk(rel string, patterns []string) (bool, error) {
@@ -384,21 +413,61 @@ func (l *layout) walkChildren(ri int, pkg, source, target string, filter func(st
 	if err != nil {
 		return err
 	}
-	selected, alternates, err := selectAlternates(alts)
+	selected, split, err := selectAlternates(alts)
 	if err != nil {
 		return fmt.Errorf("%s: %w", source, err)
 	}
-	if alternates {
+	if split {
 		if n, ok := l.nodes[target]; ok {
-			n.alt = true
+			n.split = true
 		}
 	}
 	for _, a := range selected {
-		if err := l.walk(ri, pkg, filepath.Join(source, a.file), filepath.Join(target, mapName(a.name))); err != nil {
+		o := owner{repo: ri, name: pkg}
+		child := filepath.Join(target, mapName(a.name))
+		if a.template {
+			pkgDir := l.dirs[o]
+			generated := generatedPath(pkgDir, source, a.name)
+			if err := l.register(child, generated, false, o); err != nil {
+				return err
+			}
+			l.templates = append(l.templates, templateEntry{
+				owner:     o,
+				pkg:       pkgDir,
+				source:    filepath.Join(source, a.file),
+				generated: generated,
+				target:    child,
+			})
+			continue
+		}
+		if err := l.walk(ri, pkg, filepath.Join(source, a.file), child); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// generatedPath maps a template's location in a package to its rendered file.
+func generatedPath(pkgDir, dir, name string) string {
+	rel, err := filepath.Rel(pkgDir, filepath.Join(dir, name))
+	if err != nil {
+		rel = name
+	}
+	return filepath.Join(pkgDir, generatedDir, rel)
+}
+
+// pickVariant chooses between two entries that deploy to the same name.
+func pickVariant(cur, a alternate) (alternate, error) {
+	switch {
+	case a.kind == "" && cur.kind == "":
+		return alternate{}, fmt.Errorf("%s and %s both deploy as %s", cur.file, a.file, cur.name)
+	case !a.match || cur.match && cur.priority() > a.priority():
+		return cur, nil
+	case !cur.match || a.priority() > cur.priority():
+		return a, nil
+	default:
+		return alternate{}, fmt.Errorf("alternates %s and %s both match this machine", cur.file, a.file)
+	}
 }
 
 // readAlternates parses and junk-filters one directory's entries. filter, when
@@ -413,9 +482,17 @@ func (l *layout) readAlternates(ri int, source string, filter func(string) bool)
 		if filter != nil && !filter(e.Name()) {
 			continue
 		}
-		a, err := parseAlternate(e.Name(), l.goos, l.hostname)
+		// Junk matches the name as written (so skip = ["*.tmpl"] can opt a
+		// repo out of templates) and the deploy name (so a selector does not
+		// hide it).
+		if skipped, err := junk(e.Name(), l.cfgs[ri].Skip); err != nil {
+			return nil, err
+		} else if skipped {
+			continue
+		}
+		a, err := l.parseEntry(source, e.Name())
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", filepath.Join(source, e.Name()), err)
+			return nil, err
 		}
 		if skipped, err := junk(a.name, l.cfgs[ri].Skip); err != nil {
 			return nil, err
@@ -425,6 +502,26 @@ func (l *layout) readAlternates(ri int, source string, filter func(string) bool)
 		alts = append(alts, a)
 	}
 	return alts, nil
+}
+
+// parseEntry splits one entry name and rejects a .tmpl directory: templates
+// are files.
+func (l *layout) parseEntry(source, name string) (alternate, error) {
+	a, err := parseAlternate(name, l.goos, l.hostname)
+	if err != nil {
+		return alternate{}, fmt.Errorf("%s: %w", filepath.Join(source, name), err)
+	}
+	if !a.template {
+		return a, nil
+	}
+	info, err := l.fs.lstat(filepath.Join(source, name))
+	if err != nil {
+		return alternate{}, err
+	}
+	if info.IsDir() {
+		return alternate{}, fmt.Errorf("%s: %s applies to files only", filepath.Join(source, name), templateSuffix)
+	}
+	return a, nil
 }
 
 // resolveConfigLinks expands one repo's config link tables into absolute
@@ -487,7 +584,7 @@ type RepoSpec struct {
 
 // buildLayout maps every package of every repo into home and folds the result
 // across all of them.
-func buildLayout(repos []RepoSpec, home string, fsys *overlay) (*layout, error) {
+func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]map[string]any) (*layout, error) {
 	l := &layout{
 		fs:       fsys,
 		home:     home,
@@ -496,7 +593,10 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay) (*layout, error) 
 		real:     map[string]bool{home: true},
 		goos:     runtime.GOOS,
 		hostname: machineHostname(),
+		dirs:     map[owner]string{},
 	}
+	l.data = render.Machine(home)
+	l.data.Vars = vars
 	for ri, rs := range repos {
 		cfg := rs.Config
 		if cfg == nil {
@@ -517,6 +617,9 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay) (*layout, error) 
 			pkgs[i].Repo = ri
 		}
 		l.pkgs = append(l.pkgs, pkgs...)
+		for _, pkg := range pkgs {
+			l.dirs[owner{repo: ri, name: pkg.Name}] = pkg.Dir
+		}
 		for _, pkg := range pkgs {
 			if err := l.walkChildren(ri, pkg.Name, pkg.Dir, home, func(name string) bool {
 				return strings.HasPrefix(name, "dot-")
@@ -618,10 +721,10 @@ func (l *layout) decideReal() error {
 			}
 		}
 	}
-	// Rule 3c: a directory holding ## alternates is always real: a whole-
-	// directory link would expose the variant names that did not win.
+	// Rule 3c: a directory holding ## alternates or templates is always real:
+	// a whole-directory link would expose the variant names or .tmpl suffix.
 	for target, n := range l.nodes {
-		if n.isDir && n.alt {
+		if n.isDir && n.split {
 			l.real[target] = true
 		}
 	}

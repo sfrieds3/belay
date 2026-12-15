@@ -34,6 +34,8 @@ Usage:
   belay status [flags] [PACKAGE|GROUP...]
   belay unlink [flags] PACKAGE|GROUP...
   belay add [flags] PATH PACKAGE
+  belay render [flags] TARGET|PACKAGE...
+  belay vars [flags]
   belay completion (zsh|bash|fish)
 
 Flags:
@@ -53,7 +55,10 @@ Flags:
       --adopt              adopt existing real files and directories into the
                            repo instead of conflicting
   -q, --quiet              only print changes and errors
-      --json               print the deploy or unlink plan/result as JSON
+      --json               print the deploy, unlink, render, or vars result as
+                           JSON
+      --diff               render: show a diff instead of the file
+      --show               vars: show values (they may be secrets)
       --names              print package and group names (for completion)
       --color WHEN         color output: auto, always, never (default auto)
       --version            print the version
@@ -66,6 +71,10 @@ scope repos but does not select packages or groups. Unlink does not accept
 --with, --adopt, or --no-prune; use -n to preview removals.
 Add moves one file or directory from home into a package (dot- renamed) and
 links it; see belay add --help.
+Render prints what a template (.tmpl entry) deploys, addressed by target path
+(~/... or absolute) or by package name; it writes nothing. Vars lists the
+merged variable sets (repo .belay/vars defaults, then the local ones) with
+values redacted unless --show.
 
 Exit codes: 0 ok, 1 changes pending (--check) or drift/broken links (status),
 2 conflicts or errors.
@@ -97,8 +106,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var command string
-	if len(args) > 0 && (args[0] == "status" || args[0] == "unlink") {
-		command, args = args[0], args[1:]
+	if len(args) > 0 {
+		switch args[0] {
+		case "status", "unlink", "render", "vars":
+			command, args = args[0], args[1:]
+		}
 	}
 	fs := flag.NewFlagSet("belay", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -141,8 +153,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&namesOnly, "names", false, "print package and group names")
 	fs.StringVar(&color, "color", string(colorAuto), "color output: auto, always, never")
 	fs.BoolVar(&showVer, "version", false, "print version")
+	var diffOutput, showValues bool
+	if command == "render" {
+		fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
+	}
+	if command == "vars" {
+		fs.BoolVar(&showValues, "show", false, "show variable values")
+	}
 
-	if command == "unlink" {
+	if command == "unlink" || command == "render" {
 		args = interspersed(fs, args)
 	}
 	if err := fs.Parse(args); err != nil {
@@ -239,11 +258,33 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
 	}
-	opts := plan.Options{Repos: specs, Home: home, With: with, Packages: fs.Args(), NoPrune: noPrune, Adopt: adopt}
+	vars, err := loadVars(roots, localConfig, noLocal)
+	if err != nil {
+		fail(err.Error())
+		return 2
+	}
+	positional := fs.Args()
+	if command == "render" || command == "vars" {
+		// Their arguments name targets or packages to print, not a selection.
+		positional = nil
+	}
+	opts := plan.Options{Repos: specs, Home: home, With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Vars: vars}
 	build := plan.Build
 	switch command {
 	case "status":
 		return runStatus(stdout, out, fail, opts, quiet)
+	case "render":
+		if err := cmdRender(stdout, opts, home, fs.Args(), diffOutput, jsonOutput); err != nil {
+			fail(err.Error())
+			return 2
+		}
+		return 0
+	case "vars":
+		if err := cmdVars(stdout, vars, showValues, jsonOutput); err != nil {
+			fail(err.Error())
+			return 2
+		}
+		return 0
 	case "unlink":
 		build = plan.Unlink
 	}
@@ -368,7 +409,7 @@ func formatAction(a plan.Action, home string, p painter) string {
 	switch a.Type {
 	case plan.Create:
 		symbol = "+"
-	case plan.Relink, plan.Migrate, plan.Replace:
+	case plan.Relink, plan.Migrate, plan.Replace, plan.Render:
 		symbol = "~"
 	case plan.Adopt:
 		symbol = ">"
