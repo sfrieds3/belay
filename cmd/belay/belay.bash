@@ -18,7 +18,7 @@ _belay() {
   fi
   case ${COMP_WORDS[1]} in
     doctor) flags="-C --dir --home -p --profile --local-config --no-local -q --quiet --color --version --help" ;;
-    status) ;;
+    status|diff) ;;
     *) flags+=" --json" ;;
   esac
 
@@ -36,7 +36,7 @@ _belay() {
     if [[ $cur == -* ]]; then
       COMPREPLY=($(compgen -W "$flags" -- "$cur"))
     else
-      COMPREPLY=($(compgen -W "add completion status doctor unlink render vars $names" -- "$cur"))
+      COMPREPLY=($(compgen -W "add completion diff status doctor unlink render vars $names" -- "$cur"))
     fi
     return
   fi

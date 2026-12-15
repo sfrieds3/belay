@@ -31,6 +31,7 @@ scope overrides per repo, and pick a profile.
 
 Usage:
   belay [flags] [PACKAGE|GROUP...]
+  belay diff [flags] [PACKAGE|GROUP...]
   belay status [flags] [PACKAGE|GROUP...]
   belay doctor [flags]
   belay unlink [flags] PACKAGE|GROUP...
@@ -66,6 +67,7 @@ Flags:
 
 Positional names or profile packages replace the default selection.
 Groups from --with or a profile's with list are added to that selection.
+Diff prints the plan's content changes as unified diffs without changing files.
 Status reports installed links and deployment issues without changing files.
 Doctor reports layout problems across all packages and groups without writing.
 Unlink removes links for explicitly named packages or groups. The profile can
@@ -110,7 +112,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var command string
 	if len(args) > 0 {
 		switch args[0] {
-		case "status", "doctor", "unlink", "render", "vars":
+		case "diff", "status", "doctor", "unlink", "render", "vars":
 			command, args = args[0], args[1:]
 		}
 	}
@@ -174,8 +176,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if jsonOutput && (command == "status" || namesOnly || showVer) {
-		fmt.Fprintln(stderr, "belay: --json is only for deploy or unlink, not status, --names, or --version")
+	if jsonOutput && (command == "status" || command == "diff" || namesOnly || showVer) {
+		fmt.Fprintln(stderr, "belay: --json is only for deploy or unlink, not status, diff, --names, or --version")
 		return 2
 	}
 	if showVer {
@@ -269,6 +271,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	opts := plan.Options{Repos: repoSpecs(runs), Home: home, With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Vars: vars}
 	build := plan.Build
 	switch command {
+	case "diff":
+		return cmdDiff(stdout, out, fail, opts, home, quiet)
 	case "status":
 		return runStatus(stdout, out, fail, opts, quiet)
 	case "render":

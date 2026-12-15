@@ -21,7 +21,7 @@ _belay() {
   fi
   case ${words[2]} in
     doctor) flags=(-C --dir --home -p --profile --local-config --no-local -q --quiet --color --version --help) ;;
-    status) ;;
+    status|diff) ;;
     *) flags+=(--json) ;;
   esac
 
@@ -43,6 +43,7 @@ _belay() {
       local -a commands=(
         'add:move a file into a package and link it'
         'completion:print a shell completion script'
+        'diff:show plan changes as content diffs'
         'status:inspect deployed links without changing files'
         'doctor:report layout problems without changing files'
         'unlink:remove deployed package or group links'
