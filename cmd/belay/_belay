@@ -19,7 +19,11 @@ _belay() {
     names=(${(f)"$(belay --names 2>/dev/null)"})
     flags+=(-w --with --no-prune --adopt)
   fi
-  [[ ${words[2]} == status || ${words[2]} == diff ]] || flags+=(--json)
+  case ${words[2]} in
+    doctor) flags=(-C --dir --home -p --profile --local-config --no-local -q --quiet --color --version --help) ;;
+    status|diff) ;;
+    *) flags+=(--json) ;;
+  esac
 
   # A flag waiting for its argument.
   case ${words[CURRENT-1]} in
@@ -41,6 +45,7 @@ _belay() {
         'completion:print a shell completion script'
         'diff:show plan changes as content diffs'
         'status:inspect deployed links without changing files'
+        'doctor:report layout problems without changing files'
         'unlink:remove deployed package or group links'
         'render:print rendered templates without writing'
         'vars:list merged template variable sets'
@@ -83,7 +88,7 @@ _belay() {
     return
   fi
 
-  _describe -t name 'package or group' names
+  [[ ${words[2]} == doctor ]] || _describe -t name 'package or group' names
 }
 
 # Run on first autoload via fpath; register when sourced after compinit.

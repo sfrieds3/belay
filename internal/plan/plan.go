@@ -130,7 +130,7 @@ func Names(repo string, cfg *manifest.Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkgs, err := discover(nil, repo, cfg.Optional)
+	pkgs, err := discover(nil, repo, cfg.Optional, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +151,7 @@ func Discover(repo string, cfg *manifest.Config) ([]Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	return discover(nil, repo, cfg.Optional)
+	return discover(nil, repo, cfg.Optional, nil)
 }
 
 // Build computes the plan for the selected packages of every repo.
@@ -194,7 +194,7 @@ func newPlanner(opts Options) (*planner, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := buildLayout(repos, home, newOverlay(opts.Pending), opts.Vars)
+	l, err := buildLayout(repos, home, newOverlay(opts.Pending), opts.Vars, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -205,9 +205,13 @@ func newPlanner(opts Options) (*planner, error) {
 	if len(opts.Packages) == 0 {
 		l.selectAutomaticGroups(repos, selected)
 	}
+	return plannerFor(l, selected, opts), nil
+}
+
+func plannerFor(l *layout, selected map[owner]bool, opts Options) *planner {
 	return &planner{
 		l:         l,
-		home:      home,
+		home:      l.home,
 		repos:     l.repos,
 		selected:  selected,
 		planned:   l.links,
@@ -219,7 +223,7 @@ func newPlanner(opts Options) (*planner, error) {
 		noPrune:   opts.NoPrune,
 		pending:   opts.Pending,
 		skipPrune: map[string]bool{},
-	}, nil
+	}
 }
 
 type planner struct {
@@ -244,6 +248,22 @@ func (p *planner) actions() ([]Action, error) {
 	if err != nil {
 		return nil, err
 	}
+	plans, err := p.placementActions()
+	if err != nil {
+		return nil, err
+	}
+	actions := append(renderActions, plans...)
+	if !p.noPrune {
+		pruned, err := p.prune()
+		if err != nil {
+			return nil, err
+		}
+		actions = append(actions, pruned...)
+	}
+	return actions, nil
+}
+
+func (p *planner) placementActions() ([]Action, error) {
 	var dirActions []Action
 	required := p.l.requiredDirs(p.selected)
 	dirs := make([]string, 0, len(required))
@@ -269,7 +289,11 @@ func (p *planner) actions() ([]Action, error) {
 		}
 		status, err := p.inspectDir(dir)
 		if err != nil {
-			return nil, err
+			if p.l.stop(err) {
+				return nil, err
+			}
+			p.blocked[dir] = true
+			continue
 		}
 		switch status {
 		case dirMissing:
@@ -302,7 +326,10 @@ func (p *planner) actions() ([]Action, error) {
 		}
 		a, err := p.linkAction(link)
 		if err != nil {
-			return nil, err
+			if p.l.stop(err) {
+				return nil, err
+			}
+			continue
 		}
 		if a != nil {
 			switch a.Type {
@@ -322,16 +349,7 @@ func (p *planner) actions() ([]Action, error) {
 		return linkActions[i].Target < linkActions[j].Target
 	})
 
-	actions := append(renderActions, dirActions...)
-	actions = append(actions, linkActions...)
-	if !p.noPrune {
-		pruned, err := p.prune()
-		if err != nil {
-			return nil, err
-		}
-		actions = append(actions, pruned...)
-	}
-	return actions, nil
+	return append(dirActions, linkActions...), nil
 }
 
 func (p *planner) linkAction(link linkEntry) (*Action, error) {

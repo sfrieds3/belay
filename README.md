@@ -192,6 +192,7 @@ email = "demo@example.com"
 belay [flags] [PACKAGE|GROUP...]
 belay diff [flags] [PACKAGE|GROUP...]
 belay status [flags] [PACKAGE|GROUP...]
+belay doctor [flags]
 belay unlink [flags] PACKAGE|GROUP...
 belay add [flags] PATH PACKAGE
 belay render [flags] TARGET|PACKAGE...
@@ -227,7 +228,7 @@ Positional names or profile `packages` replace the default selection. Groups fro
 
 Output is one line per action: `+` create, `~` relink, migrate, or render, `>` adopt, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
 
-Exit codes: `0` ok or in sync, `1` changes pending (`--check`), `2` conflicts or errors. See below for `status`.
+Exit codes: `0` ok or in sync, `1` changes pending (`--check`), `2` conflicts or errors. See below for `status` and `doctor`.
 
 ### Machine-readable output
 
@@ -248,7 +249,7 @@ Use `belay --check --json` to preview changes without writing files, or `belay -
 
 `summary.changes` counts planned change actions, excluding conflicts and missing-source no-ops. `summary.applied` counts change actions that completed successfully (always zero with `--check`). `summary.conflicts` counts planned conflicts; `summary.errors` counts apply failures, whose messages appear in the top-level `errors` array. Empty arrays are `[]`. Exit codes are unchanged: check mode returns `1` for pending changes, and either mode can return `2` with a valid report. If arguments, configuration, or planning fail before a report can be produced, belay writes the diagnostic to stderr instead.
 
-`--quiet` and `--color` do not alter the JSON. `--json` is not supported with `status`, `--names`, or `--version`.
+`--quiet` and `--color` do not alter the JSON. `--json` is not supported with `status`, `doctor`, `--names`, or `--version`.
 
 ## Inspecting a deployment
 
@@ -261,6 +262,14 @@ belay status -C ~/dotfiles -C ~/work-dotfiles --profile work
 The inventory covers every package of the supplied repos, including packages not selected by the profile or positional names. A healthy unselected link is not drift. Status checks direct entries in home and in directories from the computed layout, without descending through symlinks under home. It reports foreign links in those layout directories and at planned paths, not unrelated symlinks directly in home. Outside home it checks only explicit config link targets. Links into repos omitted from the run are foreign; healthy foreign links are informational unless they block the plan.
 
 The action list uses the same repo, profile, package, and group selection as deployment, and respects `--no-prune`. `--adopt` does not hide conflicts in status, and `--quiet` hides healthy managed links and the summary. Exit codes: `0` in sync, `1` drift, dangling links, or missing config sources, `2` conflicts or errors. To deploy a package named `status`, use `belay -- status`.
+
+`belay doctor` reports layout problems in one read-only pass. It checks all packages and optional groups in the resolved repos, not just the ones a profile would deploy. It reports config and vars errors, duplicate targets, template failures, blocked placements, foreign or dangling links in the status inventory, and orphaned `.belay/generated` directories. It does not report links or generated files that simply haven't been deployed yet.
+
+```sh
+belay doctor -C ~/dotfiles -C ~/work-dotfiles
+```
+
+Doctor uses the same repo, profile, local config, and home flags as status. If a config or vars file can't be loaded, checks continue with the readable inputs; for example, use `-C` to include repos that an invalid local config can no longer name. Exit codes: `0` no problems found, `1` findings on stderr, `2` invalid invocation. `--quiet` suppresses the clean summary. To deploy a package named `doctor`, use `belay -- doctor`.
 
 ## Completion
 

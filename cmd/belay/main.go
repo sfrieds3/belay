@@ -33,6 +33,7 @@ Usage:
   belay [flags] [PACKAGE|GROUP...]
   belay diff [flags] [PACKAGE|GROUP...]
   belay status [flags] [PACKAGE|GROUP...]
+  belay doctor [flags]
   belay unlink [flags] PACKAGE|GROUP...
   belay add [flags] PATH PACKAGE
   belay render [flags] TARGET|PACKAGE...
@@ -68,6 +69,7 @@ Positional names or profile packages replace the default selection.
 Groups from --with or a profile's with list are added to that selection.
 Diff prints the plan's content changes as unified diffs without changing files.
 Status reports installed links and deployment issues without changing files.
+Doctor reports layout problems across all packages and groups without writing.
 Unlink removes links for explicitly named packages or groups. The profile can
 scope repos but does not select packages or groups. Unlink does not accept
 --with, --adopt, or --no-prune; use -n to preview removals.
@@ -78,7 +80,7 @@ Render prints what a template (.tmpl entry) deploys, addressed by target path
 merged variable sets (repo .belay/vars defaults, then the local ones) with
 values redacted unless --show.
 
-Exit codes: 0 ok, 1 changes pending (--check) or drift/broken links (status),
+Exit codes: 0 ok, 1 changes pending (--check), drift/broken links (status), or findings (doctor),
 2 conflicts or errors.
 `
 
@@ -110,7 +112,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var command string
 	if len(args) > 0 {
 		switch args[0] {
-		case "diff", "status", "unlink", "render", "vars":
+		case "diff", "status", "doctor", "unlink", "render", "vars":
 			command, args = args[0], args[1:]
 		}
 	}
@@ -137,7 +139,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.Var(&dirs, "C", "repo root")
 	fs.Var(&dirs, "dir", "repo root")
 	fs.StringVar(&home, "home", "", "target home")
-	if command != "unlink" {
+	if command != "unlink" && command != "doctor" {
 		fs.Var(&with, "w", "deploy an optional group")
 		fs.Var(&with, "with", "deploy an optional group")
 		fs.BoolVar(&noPrune, "no-prune", false, "skip pruning")
@@ -147,12 +149,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&profile, "profile", "", "active profile")
 	fs.StringVar(&localConfig, "local-config", "", "local config file")
 	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
-	fs.BoolVar(&check, "n", false, "dry run")
-	fs.BoolVar(&check, "check", false, "dry run")
+	if command != "doctor" {
+		fs.BoolVar(&check, "n", false, "dry run")
+		fs.BoolVar(&check, "check", false, "dry run")
+		fs.BoolVar(&jsonOutput, "json", false, "print the deploy or unlink plan/result as JSON")
+		fs.BoolVar(&namesOnly, "names", false, "print package and group names")
+	}
 	fs.BoolVar(&quiet, "q", false, "quiet")
 	fs.BoolVar(&quiet, "quiet", false, "quiet")
-	fs.BoolVar(&jsonOutput, "json", false, "print the deploy or unlink plan/result as JSON")
-	fs.BoolVar(&namesOnly, "names", false, "print package and group names")
 	fs.StringVar(&color, "color", string(colorAuto), "color output: auto, always, never")
 	fs.BoolVar(&showVer, "version", false, "print version")
 	var diffOutput, showValues bool
@@ -190,6 +194,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	out := newPainter(stdout, mode)
 	errs := newPainter(stderr, mode)
 	fail := func(msg string) { fmt.Fprintln(stderr, errs.red("belay: "+msg)) }
+	if command == "doctor" {
+		return runDoctor(fs, stdout, out, fail, doctorOptions{
+			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, quiet: quiet,
+		})
+	}
 	if command == "unlink" && !namesOnly && fs.NArg() == 0 {
 		fail("unlink requires at least one package or optional group")
 		return 2
@@ -207,15 +216,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if active == "" && local != nil {
 		active = local.Profile
 	}
-	// Config paths (~ in repos/projects) always mean the user's home, never
-	// the deployment --home.
-	cfgHome := os.Getenv("HOME")
-	if cfgHome != "" {
-		if abs, err := filepath.Abs(cfgHome); err == nil {
-			cfgHome = abs
-		}
-	}
-	roots, err := repoRoots(dirs, local, active, cfgHome)
+	cfgHome := configHome()
+	roots, err := repoRoots(dirs, local, active, cfgHome, nil)
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -224,7 +226,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail("local [links] must be scoped per repo with [projects] when running multiple repos")
 		return 2
 	}
-	runs, err := repoRuns(roots, local, active, cfgHome)
+	runs, err := repoRuns(roots, local, active, cfgHome, nil)
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -256,10 +258,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	specs := make([]plan.RepoSpec, len(runs))
-	for i, r := range runs {
-		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
-	}
 	vars, err := loadVars(roots, localConfig, noLocal)
 	if err != nil {
 		fail(err.Error())
@@ -270,7 +268,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Their arguments name targets or packages to print, not a selection.
 		positional = nil
 	}
-	opts := plan.Options{Repos: specs, Home: home, With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Vars: vars}
+	opts := plan.Options{Repos: repoSpecs(runs), Home: home, With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Vars: vars}
 	build := plan.Build
 	switch command {
 	case "diff":
