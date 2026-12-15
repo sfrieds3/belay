@@ -49,6 +49,16 @@ func Machine(home string) Context {
 // by key recursively, and scalars or arrays are replaced whole. A missing
 // directory is empty.
 func LoadVars(dirs ...string) (map[string]map[string]any, error) {
+	return loadVars(nil, dirs)
+}
+
+// CheckVars loads all valid sets while reporting every unreadable or invalid input.
+func CheckVars(report func(error), dirs ...string) map[string]map[string]any {
+	sets, _ := loadVars(report, dirs)
+	return sets
+}
+
+func loadVars(report func(error), dirs []string) (map[string]map[string]any, error) {
 	sets := map[string]map[string]any{}
 	for _, dir := range dirs {
 		if dir == "" {
@@ -59,7 +69,11 @@ func LoadVars(dirs ...string) (map[string]map[string]any, error) {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, err
+			if report == nil {
+				return nil, err
+			}
+			report(err)
+			continue
 		}
 		for _, e := range entries {
 			file := e.Name()
@@ -71,13 +85,13 @@ func LoadVars(dirs ...string) (map[string]map[string]any, error) {
 				continue
 			}
 			path := filepath.Join(dir, file)
-			data, err := os.ReadFile(path)
+			values, err := readVarSet(path)
 			if err != nil {
-				return nil, err
-			}
-			values := map[string]any{}
-			if err := toml.Unmarshal(data, &values); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
+				if report == nil {
+					return nil, err
+				}
+				report(err)
+				continue
 			}
 			if sets[set] == nil {
 				sets[set] = map[string]any{}
@@ -86,6 +100,18 @@ func LoadVars(dirs ...string) (map[string]map[string]any, error) {
 		}
 	}
 	return sets, nil
+}
+
+func readVarSet(path string) (map[string]any, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	values := map[string]any{}
+	if err := toml.Unmarshal(data, &values); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return values, nil
 }
 
 // merge folds src onto dst: tables merge recursively, everything else replaces.
@@ -103,7 +129,12 @@ func merge(dst, src map[string]any) {
 
 // Render reads the template at path and executes it with ctx.
 func Render(path string, ctx Context) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	return RenderFrom(path, ctx, os.ReadFile)
+}
+
+// RenderFrom lets the planner render through its read-only pending-move overlay.
+func RenderFrom(path string, ctx Context, read func(string) ([]byte, error)) ([]byte, error) {
+	data, err := read(path)
 	if err != nil {
 		return nil, err
 	}

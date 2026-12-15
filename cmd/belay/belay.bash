@@ -16,7 +16,11 @@ _belay() {
     names=$(belay --names 2>/dev/null)
     flags+=" -w --with --no-prune --adopt"
   fi
-  [[ ${COMP_WORDS[1]} == status ]] || flags+=" --json"
+  case ${COMP_WORDS[1]} in
+    doctor) flags="-C --dir --home -p --profile --local-config --no-local -q --quiet --color --version --help" ;;
+    status) ;;
+    *) flags+=" --json" ;;
+  esac
 
   case $prev in
     -C|--dir|--home) COMPREPLY=($(compgen -d -- "$cur")); return ;;
@@ -32,7 +36,7 @@ _belay() {
     if [[ $cur == -* ]]; then
       COMPREPLY=($(compgen -W "$flags" -- "$cur"))
     else
-      COMPREPLY=($(compgen -W "add completion status unlink render vars $names" -- "$cur"))
+      COMPREPLY=($(compgen -W "add completion status doctor unlink render vars $names" -- "$cur"))
     fi
     return
   fi
@@ -68,7 +72,7 @@ _belay() {
     return
   fi
 
-  COMPREPLY=($(compgen -W "$names" -- "$cur"))
+  [[ ${COMP_WORDS[1]} == doctor ]] || COMPREPLY=($(compgen -W "$names" -- "$cur"))
 }
 
 complete -F _belay belay

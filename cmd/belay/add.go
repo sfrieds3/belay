@@ -103,20 +103,15 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 	if active == "" && local != nil {
 		active = local.Profile
 	}
-	cfgHome := os.Getenv("HOME")
-	if cfgHome != "" {
-		if abs, err := filepath.Abs(cfgHome); err == nil {
-			cfgHome = abs
-		}
-	}
-	roots, err := repoRoots(dirs, local, active, cfgHome)
+	cfgHome := configHome()
+	roots, err := repoRoots(dirs, local, active, cfgHome, nil)
 	if err != nil {
 		return fail(err.Error())
 	}
 	if len(roots) > 1 && hasLinks(local) {
 		return fail("local [links] must be scoped per repo with [projects] when running multiple repos")
 	}
-	runs, err := repoRuns(roots, local, active, cfgHome)
+	runs, err := repoRuns(roots, local, active, cfgHome, nil)
 	if err != nil {
 		return fail(err.Error())
 	}

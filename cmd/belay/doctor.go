@@ -1,0 +1,121 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/sfrieds3/belay/internal/manifest"
+	"github.com/sfrieds3/belay/internal/plan"
+	"github.com/sfrieds3/belay/internal/render"
+)
+
+type doctorOptions struct {
+	dirs                       []string
+	home, localConfig, profile string
+	noLocal, quiet             bool
+}
+
+func runDoctor(fs *flag.FlagSet, stdout io.Writer, out painter, fail func(string), opts doctorOptions) int {
+	if fs.NArg() != 0 {
+		fail("doctor does not take package or group arguments")
+		return 2
+	}
+	problems := map[string]bool{}
+	report := func(err error) { problems[err.Error()] = true }
+	inspectDeployment(opts, report)
+	if len(problems) == 0 {
+		if !opts.quiet {
+			fmt.Fprintln(stdout, out.green("belay: no layout problems found"))
+		}
+		return 0
+	}
+	for _, msg := range slices.Sorted(maps.Keys(problems)) {
+		fail(msg)
+	}
+	return 1
+}
+
+func inspectDeployment(opts doctorOptions, report func(error)) {
+	roots, runs := doctorRepos(opts, report)
+	vars := render.CheckVars(report, varsDirs(roots, opts.localConfig, opts.noLocal)...)
+	home := opts.home
+	if home == "" {
+		home = os.Getenv("HOME")
+	}
+	if home == "" {
+		report(fmt.Errorf("--home is required when $HOME is unset"))
+		return
+	}
+	home, err := filepath.Abs(home)
+	if err != nil {
+		report(err)
+		return
+	}
+	if len(runs) > 0 {
+		reportLayout(plan.Doctor(repoSpecs(runs), home, vars, report), home, report)
+	}
+}
+
+func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun) {
+	var local *manifest.Config
+	if !opts.noLocal {
+		var err error
+		local, err = manifest.LoadLocal(localConfigPath(opts.localConfig))
+		if err != nil {
+			report(err)
+		}
+	}
+	active := opts.profile
+	if active == "" && local != nil {
+		active = local.Profile
+	}
+	cfgHome := configHome()
+	roots, err := repoRoots(opts.dirs, local, active, cfgHome, report)
+	if err != nil {
+		report(err)
+	}
+	if len(roots) > 1 && hasLinks(local) {
+		report(fmt.Errorf("local [links] must be scoped per repo with [projects] when running multiple repos"))
+		local = withoutGlobalLinks(local)
+	}
+	runs, err := repoRuns(roots, local, active, cfgHome, report)
+	if err != nil {
+		report(err)
+	}
+	if active != "" && !profileDefined(active, local, runs) {
+		report(fmt.Errorf("unknown profile %q", active))
+	}
+	return roots, runs
+}
+
+func withoutGlobalLinks(local *manifest.Config) *manifest.Config {
+	cfg := *local
+	cfg.Links = nil
+	cfg.Optional = maps.Clone(local.Optional)
+	for name, group := range cfg.Optional {
+		group.Links = nil
+		cfg.Optional[name] = group
+	}
+	return &cfg
+}
+
+func reportLayout(layout *plan.Report, home string, report func(error)) {
+	badLink := map[string]bool{}
+	for _, link := range layout.Links {
+		if link.Dangling || link.Repo == "" {
+			report(fmt.Errorf("%s", formatObservedLink(link, home, painter{})))
+			badLink[link.Target] = true
+		}
+	}
+	for _, a := range layout.Actions {
+		switch {
+		case a.IsConflict() && !badLink[a.Target], a.Type == plan.Missing:
+			report(fmt.Errorf("%s: %s", a.Type, formatAction(a, home, painter{})))
+		}
+	}
+}
