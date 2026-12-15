@@ -278,3 +278,59 @@ func TestUnlinkRevalidatesPlannedDestinationAndParent(t *testing.T) {
 		t.Fatalf("link outside home was touched: %v", err)
 	}
 }
+
+func TestRenderWritesAndPrunes(t *testing.T) {
+	root := t.TempDir()
+	gen := filepath.Join(root, "pkg", ".belay", "generated")
+	write(t, filepath.Join(gen, "stale", "old"), "old")
+	write(t, filepath.Join(gen, "keep"), "before")
+
+	res := Run([]plan.Action{{
+		Type:   plan.Render,
+		Target: gen,
+		Files: map[string]plan.RenderFile{
+			"keep":         {Content: []byte("after"), Mode: 0o600},
+			"dot-config/x": {Content: []byte("x"), Mode: 0o644},
+		},
+	}}, []string{filepath.Join(root, "pkg")})
+	if len(res.Errors) != 0 || res.Applied != 1 {
+		t.Fatalf("render result: %+v", res)
+	}
+	if got := readFile(t, filepath.Join(gen, "keep")); got != "after" {
+		t.Fatalf("keep = %q, want the new content", got)
+	}
+	if info, err := os.Stat(filepath.Join(gen, "keep")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("keep mode = %v, %v; want 0600", info.Mode(), err)
+	}
+	if got := readFile(t, filepath.Join(gen, "dot-config", "x")); got != "x" {
+		t.Fatalf("dot-config/x = %q", got)
+	}
+	if _, err := os.Lstat(filepath.Join(gen, "stale")); !os.IsNotExist(err) {
+		t.Fatalf("stale output survived: %v", err)
+	}
+	if got := readFile(t, filepath.Join(root, "pkg", ".belay", ".gitignore")); got != "generated/\n" {
+		t.Fatalf(".belay/.gitignore = %q", got)
+	}
+}
+
+func TestRenderRefusesSymlinkedDir(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(root, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gen := filepath.Join(root, "pkg", ".belay", "generated")
+	symlink(t, outside, gen)
+
+	res := Run([]plan.Action{{
+		Type:   plan.Render,
+		Target: gen,
+		Files:  map[string]plan.RenderFile{"x": {Content: []byte("x"), Mode: 0o644}},
+	}}, []string{filepath.Join(root, "pkg")})
+	if len(res.Errors) != 1 {
+		t.Fatalf("wanted a refusal for a symlinked generated dir: %+v", res)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("wrote through the symlink: %v, %v", entries, err)
+	}
+}

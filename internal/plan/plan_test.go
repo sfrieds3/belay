@@ -64,6 +64,7 @@ type buildOpts struct {
 	Packages []string
 	NoPrune  bool
 	Adopt    bool
+	Vars     map[string]map[string]any
 }
 
 func buildPlan(repo, home string, cfg *manifest.Config, opts ...func(*plan.RepoSpec)) (*plan.Plan, error) {
@@ -85,7 +86,7 @@ func build(t *testing.T, repo, home, text string, opts ...func(*buildOpts)) *pla
 		f(&o)
 	}
 	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With, Packages: o.Packages}
-	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, NoPrune: o.NoPrune, Adopt: o.Adopt})
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
@@ -340,21 +341,135 @@ func TestAlternates(t *testing.T) {
 	}
 }
 
-func TestAlternateErrors(t *testing.T) {
+func TestTemplateRendersAndLinks(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "git", "dot-gitconfig.tmpl"), "os = {{ .OS }}\nemail = {{ .Vars.personal.email }}\n")
+	vars := func(o *buildOpts) {
+		o.Vars = map[string]map[string]any{"personal": {"email": "demo@example.com"}}
+	}
+	run(t, build(t, repo, home, "", vars), repo)
+	generated := filepath.Join(repo, "git", ".belay", "generated", "dot-gitconfig")
+	got, err := os.ReadFile(generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "os = " + runtime.GOOS + "\nemail = demo@example.com\n"; string(got) != want {
+		t.Fatalf("generated %q, want %q", got, want)
+	}
+	if got, want := resolved(t, filepath.Join(home, ".gitconfig")), resolved(t, generated); got != want {
+		t.Fatalf("~/.gitconfig resolves to %s, want %s", got, want)
+	}
+	ignore := filepath.Join(repo, "git", ".belay", ".gitignore")
+	if data, err := os.ReadFile(ignore); err != nil || string(data) != "generated/\n" {
+		t.Fatalf(".belay/.gitignore = %q, %v", data, err)
+	}
+	// A second run has nothing left to do.
+	want(t, names(build(t, repo, home, "", vars), home), nil)
+}
+
+func TestTemplateAlternatesSelectOne(t *testing.T) {
+	goos := runtime.GOOS
+	otherOS := "darwin"
+	if goos == "darwin" {
+		otherOS = "linux"
+	}
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "p", "dot-conf"), "plain\n")
+	write(t, filepath.Join(repo, "p", "dot-conf##os."+goos+".tmpl"), "match\n")
+	write(t, filepath.Join(repo, "p", "dot-conf##os."+otherOS+".tmpl"), "other\n")
+	run(t, build(t, repo, home, ""), repo)
+	got, err := os.ReadFile(filepath.Join(home, ".conf"))
+	if err != nil || string(got) != "match\n" {
+		t.Fatalf("~/.conf = %q, %v; want the matching variant", got, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(repo, "p", ".belay", "generated"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "dot-conf" {
+		t.Fatalf("generated entries = %v, want only the winning variant", entries)
+	}
+}
+
+func TestTemplateDirStaysReal(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "p", "dot-ssh", "config.tmpl"), "x")
+	write(t, filepath.Join(repo, "p", "dot-ssh", "known_hosts"), "x")
+	run(t, build(t, repo, home, ""), repo)
+	if info, err := os.Lstat(filepath.Join(home, ".ssh")); err != nil || !info.IsDir() {
+		t.Fatalf("~/.ssh = %v, %v; want a real directory", info, err)
+	}
+}
+
+func TestTemplateRemovalCleansGenerated(t *testing.T) {
+	repo, home := setup(t)
+	tmpl := filepath.Join(repo, "p", "dot-a.tmpl")
+	write(t, tmpl, "a")
+	run(t, build(t, repo, home, ""), repo)
+	if err := os.Remove(tmpl); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "p", "dot-b"), "b")
+	run(t, build(t, repo, home, ""), repo)
+	if _, err := os.Lstat(filepath.Join(repo, "p", ".belay", "generated")); !os.IsNotExist(err) {
+		t.Fatalf("generated dir still exists: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".a")); !os.IsNotExist(err) {
+		t.Fatalf("~/.a still exists: %v", err)
+	}
+}
+
+func TestTemplateErrors(t *testing.T) {
 	tests := []struct {
-		name string
-		file string
-		want string
+		name  string
+		files map[string]string
+		want  string
 	}{
-		{"empty selector", "dot-a##", "want ##os.NAME"},
-		{"missing value", "dot-a##os", "want ##os.NAME"},
-		{"unknown kind", "dot-a##class.work", "unknown selector"},
-		{"two selectors", "dot-a##os.darwin##host.x", "more than one"},
+		{
+			name:  "missing var",
+			files: map[string]string{"p/dot-conf.tmpl": "{{ .Vars.personal.email }}"},
+			want:  `map has no entry for key "personal"`,
+		},
+		{
+			name:  "static and template deploy the same target",
+			files: map[string]string{"p/dot-a": "a", "p/dot-a.tmpl": "{{ .OS }}"},
+			want:  "both deploy as dot-a",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, home := setup(t)
-			write(t, filepath.Join(repo, "p", tt.file), "x")
+			for file, content := range tt.files {
+				write(t, filepath.Join(repo, file), content)
+			}
+			_, err := buildPlan(repo, home, nil)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestEntryErrors(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"empty selector", map[string]string{"p/dot-a##": "x"}, "want ##os.NAME"},
+		{"missing value", map[string]string{"p/dot-a##os": "x"}, "want ##os.NAME"},
+		{"unknown kind", map[string]string{"p/dot-a##class.work": "x"}, "unknown selector"},
+		{"two selectors", map[string]string{"p/dot-a##os.darwin##host.x": "x"}, "more than one"},
+		{"template on a directory", map[string]string{"p/dot-a.tmpl/x": "x"}, ".tmpl applies to files only"},
+		{"missing var", map[string]string{"p/dot-conf.tmpl": "{{ .Vars.personal.email }}"}, `map has no entry for key "personal"`},
+		{"static and template deploy the same target", map[string]string{"p/dot-a": "a", "p/dot-a.tmpl": "{{ .OS }}"}, "both deploy as dot-a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, home := setup(t)
+			for file, content := range tt.files {
+				write(t, filepath.Join(repo, file), content)
+			}
 			_, err := buildPlan(repo, home, nil)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want one containing %q", err, tt.want)
@@ -791,7 +906,7 @@ func buildMerged(t *testing.T, repo, home, repoText, localText string, opts ...f
 		f(&o)
 	}
 	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With, Packages: o.Packages}
-	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, NoPrune: o.NoPrune, Adopt: o.Adopt})
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}

@@ -1,0 +1,195 @@
+package plan
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+
+	"github.com/sfrieds3/belay/internal/render"
+)
+
+// renderActions syncs the generated directory of every selected package that
+// has templates. Generated files live in the repo, never in home.
+func (p *planner) renderActions() ([]Action, error) {
+	byPkg := map[string][]templateEntry{}
+	for _, t := range p.l.templates {
+		if p.selected[t.owner] {
+			byPkg[t.pkg] = append(byPkg[t.pkg], t)
+		}
+	}
+	// A selected package with a generated directory but no templates left
+	// still owns that directory: sync it to nothing so stale output goes away.
+	for o, dir := range p.l.dirs {
+		if !p.selected[o] {
+			continue
+		}
+		if _, ok := byPkg[dir]; ok {
+			continue
+		}
+		if _, err := p.l.fs.lstat(filepath.Join(dir, generatedDir)); err == nil {
+			byPkg[dir] = nil
+		}
+	}
+	dirs := make([]string, 0, len(byPkg))
+	for dir := range byPkg {
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	var actions []Action
+	for _, pkgDir := range dirs {
+		a, err := p.renderAction(pkgDir, byPkg[pkgDir])
+		if err != nil {
+			return nil, err
+		}
+		if a != nil {
+			actions = append(actions, *a)
+		}
+	}
+	return actions, nil
+}
+
+// renderAction renders one package's templates and compares the result with
+// the generated directory on disk. It returns nil when nothing would change.
+func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action, error) {
+	genDir := filepath.Join(pkgDir, generatedDir)
+	info, err := os.Lstat(genDir)
+	switch {
+	case err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()):
+		return nil, fmt.Errorf("%s: generated path is not a directory", genDir)
+	case err != nil && !os.IsNotExist(err):
+		return nil, err
+	}
+	files := map[string]RenderFile{}
+	for _, e := range entries {
+		text, err := p.l.fs.readFile(e.source)
+		if err != nil {
+			return nil, err
+		}
+		content, err := render.RenderText(e.source, string(text), p.l.data)
+		if err != nil {
+			return nil, err
+		}
+		info, err := p.l.fs.lstat(e.source)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(genDir, e.generated)
+		if err != nil {
+			return nil, err
+		}
+		files[rel] = RenderFile{Content: content, Mode: info.Mode().Perm()}
+	}
+	changed, removed, err := diffGenerated(genDir, files)
+	if err != nil {
+		return nil, err
+	}
+	if changed == 0 && removed == 0 {
+		return nil, nil
+	}
+	detail := fmt.Sprintf("%d files", len(entries))
+	if changed > 0 {
+		detail += fmt.Sprintf(" (+%d)", changed)
+	}
+	if removed > 0 {
+		detail += fmt.Sprintf(" (-%d)", removed)
+	}
+	return &Action{Type: Render, Target: genDir, Source: pkgDir, Detail: detail, Files: files}, nil
+}
+
+// diffGenerated counts desired files that are missing, differ in content or
+// mode, or are not regular files, plus existing files no longer desired.
+func diffGenerated(genDir string, files map[string]RenderFile) (changed, removed int, err error) {
+	seen := map[string]bool{}
+	err = filepath.WalkDir(genDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) && path == genDir {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(genDir, path)
+		if err != nil {
+			return err
+		}
+		seen[rel] = true
+		want, ok := files[rel]
+		if !ok {
+			removed++
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			changed++
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm() != want.Mode {
+			changed++
+			return nil
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, want.Content) {
+			changed++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	for rel := range files {
+		if !seen[rel] {
+			changed++
+		}
+	}
+	return changed, removed, nil
+}
+
+// Template is one deployed template and its rendered content.
+type Template struct {
+	Target    string // where it deploys
+	Source    string // the .tmpl file
+	Generated string // the file the link points at
+	Package   string // package name
+	Content   []byte
+}
+
+// Templates renders every template of the selected packages, keyed by target.
+// It builds the layout like Build but plans no links and writes nothing.
+func Templates(opts Options) (map[string]Template, error) {
+	p, err := newPlanner(opts)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Template{}
+	for _, t := range p.l.templates {
+		if !p.selected[t.owner] {
+			continue
+		}
+		text, err := p.l.fs.readFile(t.source)
+		if err != nil {
+			return nil, err
+		}
+		content, err := render.RenderText(t.source, string(text), p.l.data)
+		if err != nil {
+			return nil, err
+		}
+		out[t.target] = Template{
+			Target:    t.target,
+			Source:    t.source,
+			Generated: t.generated,
+			Package:   t.owner.name,
+			Content:   content,
+		}
+	}
+	return out, nil
+}

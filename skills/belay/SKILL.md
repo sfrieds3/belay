@@ -91,6 +91,14 @@ shared = ["ssh"]
 Links into external checkouts differ per machine; a missing source is skipped
 (not an error), and a project-scoped entry can repoint the target.
 
+**Per-machine file content (templates):** name a file `*.tmpl` and belay
+renders it with Go `text/template` into `<package>/.belay/generated/`, linking
+the target there. Data: `.OS`, `.Arch`, `.Hostname`, `.User`, `.Home`, and
+`.Vars.<name>.<key>` from `<repo>/.belay/vars/<name>.toml` (committed defaults)
+merged under `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (machine overrides, win).
+`belay render TARGET|PACKAGE [--diff]` prints without writing; `belay vars
+[--show]` lists the merged sets.
+
 **Optional groups:** `[optional.NAME]` (with `dir = "..."` when the directory differs) holds packages one level down. Use `when = { os = "darwin" }` or `when = { hostname = "box" }` to include the group by default on matching machines. If both keys are present, both must match exactly. Positional names and profile `packages` replace the default selection; `-w NAME`, `--with all`, naming the group/package, and profile `with` still work regardless of `when`. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 
 **Explicit links:** `[links]` (target -> source) places a single link, whole dir

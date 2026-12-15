@@ -105,6 +105,14 @@ func (o *overlay) readDir(path string) ([]fs.DirEntry, error) {
 	return entries, nil
 }
 
+// readFile reads path with the pending move applied.
+func (o *overlay) readFile(path string) ([]byte, error) {
+	if real, ok := o.mapped(path); ok {
+		path = real
+	}
+	return os.ReadFile(path)
+}
+
 // renamedInfo reports a real file's info under the name it will have.
 type renamedInfo struct {
 	fs.FileInfo

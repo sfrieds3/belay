@@ -72,6 +72,8 @@ func one(a plan.Action, roots []string) error {
 		return prune(a.Target, roots, "")
 	case plan.UnlinkLink, plan.RemoveDir:
 		return unlink(a, roots)
+	case plan.Render:
+		return syncGenerated(a)
 	}
 	return fmt.Errorf("unknown action %q", a.Type)
 }

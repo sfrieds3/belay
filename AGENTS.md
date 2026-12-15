@@ -24,7 +24,10 @@ them, and `cmd/belay` is the CLI.
   of the same repo set. Different repo sets can fold differently.
 - A `##` alternate selects by machine (host > os > plain), never by package
   selection, so folding stays deterministic. A directory holding any alternate
-  is always real, even when no variant matches.
+  or `.tmpl` template is always real, even when nothing is selected.
+- Templates render deterministically from the repo and the machine into
+  `<package>/.belay/generated/`, which belay owns and rewrites. Only apply
+  writes there; `-n`, `status`, and `render` must not.
 - A target has one owner. Duplicate targets are errors that name both owners.
 - Pruning only removes our links that the full plan would not place, so a
   single-repo run never prunes another repo's links.
