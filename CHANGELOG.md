@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/sfrieds3/belay/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** add read-only belay doctor ([#53](https://github.com/sfrieds3/belay/issues/53)) ([8e33e17](https://github.com/sfrieds3/belay/commit/8e33e17c584d50aaea109bfadc26f72a5b268285))
+
 ## [0.7.0](https://github.com/sfrieds3/belay/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 
