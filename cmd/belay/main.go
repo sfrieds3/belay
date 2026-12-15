@@ -14,7 +14,6 @@ import (
 	"github.com/sfrieds3/belay/internal/apply"
 	"github.com/sfrieds3/belay/internal/manifest"
 	"github.com/sfrieds3/belay/internal/plan"
-	"github.com/sfrieds3/belay/internal/render"
 )
 
 // version is set at release time with -X main.version.
@@ -259,7 +258,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
 	}
-	vars, err := render.LoadVars(varsDirs(roots, localConfig, noLocal)...)
+	vars, err := loadVars(roots, localConfig, noLocal)
 	if err != nil {
 		fail(err.Error())
 		return 2

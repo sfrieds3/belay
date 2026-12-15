@@ -95,7 +95,8 @@ Links into external checkouts differ per machine; a missing source is skipped
 renders it with Go `text/template` into `<package>/.belay/generated/`, linking
 the target there. Data: `.OS`, `.Arch`, `.Hostname`, `.User`, `.Home`, and
 `.Vars.<name>.<key>` from `<repo>/.belay/vars/<name>.toml` (committed defaults)
-merged under `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (machine overrides, win).
+merged under `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (machine overrides, win;
+later repos win over earlier ones). `skip = ["*.tmpl"]` opts a repo out.
 `belay render TARGET|PACKAGE [--diff]` prints without writing; `belay vars
 [--show]` lists the merged sets.
 

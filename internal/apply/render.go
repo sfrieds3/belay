@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/sfrieds3/belay/internal/plan"
 )
@@ -16,18 +17,10 @@ const generatedIgnore = "generated/\n"
 
 // syncGenerated writes a Render action's files and removes anything else in
 // the generated directory, then prunes empty directories. It never follows a
-// symlink: a symlinked generated path is refused, not written through.
+// symlink: every component below the package must be a real directory.
 func syncGenerated(a plan.Action) error {
-	info, err := os.Lstat(a.Target)
-	switch {
-	case err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()):
-		return fmt.Errorf("generated path is not a directory")
-	case err == nil:
-	case os.IsNotExist(err):
-		if err := os.MkdirAll(a.Target, 0o755); err != nil {
-			return err
-		}
-	default:
+	pkgDir := filepath.Dir(filepath.Dir(a.Target))
+	if err := ensureDir(pkgDir, a.Target); err != nil {
 		return err
 	}
 	files := make(map[string]plan.RenderFile, len(a.Files))
@@ -40,7 +33,11 @@ func syncGenerated(a plan.Action) error {
 	}
 	sort.Strings(rels)
 	for _, rel := range rels {
-		if err := writeGenerated(filepath.Join(a.Target, rel), files[rel]); err != nil {
+		path := filepath.Join(a.Target, rel)
+		if err := ensureDir(a.Target, filepath.Dir(path)); err != nil {
+			return err
+		}
+		if err := writeGenerated(path, files[rel]); err != nil {
 			return err
 		}
 	}
@@ -50,7 +47,7 @@ func syncGenerated(a plan.Action) error {
 		}
 	}
 	var extra []string
-	err = filepath.WalkDir(a.Target, func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(a.Target, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -89,12 +86,39 @@ func writeIgnore(genDir string) error {
 	return os.WriteFile(path, []byte(generatedIgnore), 0o644)
 }
 
-// writeGenerated atomically replaces path with file, skipping an identical
-// file, and removing anything that is not a regular file first.
-func writeGenerated(path string, file plan.RenderFile) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+// ensureDir makes dir a real directory below root, creating missing levels.
+// It never follows a symlink: an existing component that is not a real
+// directory is an error. root itself is trusted.
+func ensureDir(root, dir string) error {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
 		return err
 	}
+	cur := root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		switch {
+		case os.IsNotExist(err):
+			if err := os.Mkdir(cur, 0o755); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case info.Mode()&os.ModeSymlink != 0 || !info.IsDir():
+			return fmt.Errorf("%s: not a directory", cur)
+		}
+	}
+	return nil
+}
+
+// writeGenerated atomically replaces path with file, skipping an identical
+// file, and removing anything that is not a regular file first. Its parent
+// must already be a real directory.
+func writeGenerated(path string, file plan.RenderFile) error {
 	info, err := os.Lstat(path)
 	switch {
 	case err == nil && info.Mode().IsRegular():

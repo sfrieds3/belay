@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/sfrieds3/belay/internal/render"
 )
@@ -28,7 +29,7 @@ func (p *planner) renderActions() ([]Action, error) {
 		if _, ok := byPkg[dir]; ok {
 			continue
 		}
-		if _, err := p.l.fs.lstat(filepath.Join(dir, generatedDir)); err == nil {
+		if _, err := os.Lstat(filepath.Join(dir, generatedDir)); err == nil {
 			byPkg[dir] = nil
 		}
 	}
@@ -54,12 +55,14 @@ func (p *planner) renderActions() ([]Action, error) {
 // the generated directory on disk. It returns nil when nothing would change.
 func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action, error) {
 	genDir := filepath.Join(pkgDir, generatedDir)
-	info, err := os.Lstat(genDir)
-	switch {
-	case err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()):
-		return nil, fmt.Errorf("%s: generated path is not a directory", genDir)
-	case err != nil && !os.IsNotExist(err):
-		return nil, err
+	for _, dir := range []string{filepath.Dir(genDir), genDir} {
+		info, err := os.Lstat(dir)
+		switch {
+		case err == nil && (info.Mode()&os.ModeSymlink != 0 || !info.IsDir()):
+			return nil, fmt.Errorf("%s: not a directory", dir)
+		case err != nil && !os.IsNotExist(err):
+			return nil, err
+		}
 	}
 	files := map[string]RenderFile{}
 	for _, e := range entries {
@@ -71,7 +74,7 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action,
 		if err != nil {
 			return nil, err
 		}
-		info, err := p.l.fs.lstat(e.source)
+		info, err := p.l.fs.stat(e.source)
 		if err != nil {
 			return nil, err
 		}
@@ -88,7 +91,7 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action,
 	if changed == 0 && removed == 0 {
 		return nil, nil
 	}
-	detail := fmt.Sprintf("%d files", len(entries))
+	detail := fmt.Sprintf("%d %s", len(entries), plural(len(entries), "file"))
 	if changed > 0 {
 		detail += fmt.Sprintf(" (+%d)", changed)
 	}
@@ -96,6 +99,14 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action,
 		detail += fmt.Sprintf(" (-%d)", removed)
 	}
 	return &Action{Type: Render, Target: genDir, Source: pkgDir, Detail: detail, Files: files}, nil
+}
+
+// plural returns one for a count of one and many otherwise.
+func plural(n int, many string) string {
+	if n == 1 {
+		return strings.TrimSuffix(many, "s")
+	}
+	return many
 }
 
 // diffGenerated counts desired files that are missing, differ in content or
@@ -163,9 +174,11 @@ type Template struct {
 	Content   []byte
 }
 
-// Templates renders every template of the selected packages, keyed by target.
+// Templates renders the templates of the selected packages that keep accepts,
+// keyed by target. Rendering only what is asked for lets one broken template
+// stay out of the way of an unrelated `belay render`. A nil keep takes all.
 // It builds the layout like Build but plans no links and writes nothing.
-func Templates(opts Options) (map[string]Template, error) {
+func Templates(opts Options, keep func(Template) bool) (map[string]Template, error) {
 	p, err := newPlanner(opts)
 	if err != nil {
 		return nil, err
@@ -175,21 +188,23 @@ func Templates(opts Options) (map[string]Template, error) {
 		if !p.selected[t.owner] {
 			continue
 		}
-		text, err := p.l.fs.readFile(t.source)
-		if err != nil {
-			return nil, err
-		}
-		content, err := render.RenderText(t.source, string(text), p.l.data)
-		if err != nil {
-			return nil, err
-		}
-		out[t.target] = Template{
+		entry := Template{
 			Target:    t.target,
 			Source:    t.source,
 			Generated: t.generated,
 			Package:   t.owner.name,
-			Content:   content,
 		}
+		if keep != nil && !keep(entry) {
+			continue
+		}
+		text, err := p.l.fs.readFile(t.source)
+		if err != nil {
+			return nil, err
+		}
+		if entry.Content, err = render.RenderText(t.source, string(text), p.l.data); err != nil {
+			return nil, err
+		}
+		out[t.target] = entry
 	}
 	return out, nil
 }

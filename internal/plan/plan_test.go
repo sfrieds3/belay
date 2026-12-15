@@ -321,6 +321,13 @@ func TestAlternates(t *testing.T) {
 			files: []string{"p/dot-conf.bak##os." + goos},
 			cfg:   `skip = ["*.bak"]`,
 		},
+		{
+			// Skip patterns also see the name as written, so a repo can opt
+			// out of template rendering.
+			name:  "skip can opt out of templates",
+			files: []string{"p/dot-conf.tmpl"},
+			cfg:   `skip = ["*.tmpl"]`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -391,6 +398,21 @@ func TestTemplateAlternatesSelectOne(t *testing.T) {
 	}
 }
 
+func TestTemplateSymlinkUsesTargetMode(t *testing.T) {
+	repo, home := setup(t)
+	real := filepath.Join(repo, "real.tmpl")
+	write(t, real, "x")
+	if err := os.Chmod(real, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, real, filepath.Join(repo, "p", "dot-a.tmpl"))
+	run(t, build(t, repo, home, ""), repo)
+	info, err := os.Stat(filepath.Join(repo, "p", ".belay", "generated", "dot-a"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("generated mode = %v, %v; want the target's 0600", info.Mode(), err)
+	}
+}
+
 func TestTemplateDirStaysReal(t *testing.T) {
 	repo, home := setup(t)
 	write(t, filepath.Join(repo, "p", "dot-ssh", "config.tmpl"), "x")
@@ -419,56 +441,30 @@ func TestTemplateRemovalCleansGenerated(t *testing.T) {
 	}
 }
 
-func TestTemplateErrors(t *testing.T) {
-	tests := []struct {
-		name  string
-		files map[string]string
-		want  string
-	}{
-		{
-			name:  "missing var",
-			files: map[string]string{"p/dot-conf.tmpl": "{{ .Vars.personal.email }}"},
-			want:  `map has no entry for key "personal"`,
-		},
-		{
-			name:  "static and template deploy the same target",
-			files: map[string]string{"p/dot-a": "a", "p/dot-a.tmpl": "{{ .OS }}"},
-			want:  "both deploy as dot-a",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo, home := setup(t)
-			for file, content := range tt.files {
-				write(t, filepath.Join(repo, file), content)
-			}
-			_, err := buildPlan(repo, home, nil)
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("error = %v, want one containing %q", err, tt.want)
-			}
-		})
-	}
-}
-
 func TestEntryErrors(t *testing.T) {
 	tests := []struct {
 		name  string
 		files map[string]string
+		links map[string]string // symlink below the repo -> directory it points at
 		want  string
 	}{
-		{"empty selector", map[string]string{"p/dot-a##": "x"}, "want ##os.NAME"},
-		{"missing value", map[string]string{"p/dot-a##os": "x"}, "want ##os.NAME"},
-		{"unknown kind", map[string]string{"p/dot-a##class.work": "x"}, "unknown selector"},
-		{"two selectors", map[string]string{"p/dot-a##os.darwin##host.x": "x"}, "more than one"},
-		{"template on a directory", map[string]string{"p/dot-a.tmpl/x": "x"}, ".tmpl applies to files only"},
-		{"missing var", map[string]string{"p/dot-conf.tmpl": "{{ .Vars.personal.email }}"}, `map has no entry for key "personal"`},
-		{"static and template deploy the same target", map[string]string{"p/dot-a": "a", "p/dot-a.tmpl": "{{ .OS }}"}, "both deploy as dot-a"},
+		{name: "empty selector", files: map[string]string{"p/dot-a##": "x"}, want: "want ##os.NAME"},
+		{name: "missing value", files: map[string]string{"p/dot-a##os": "x"}, want: "want ##os.NAME"},
+		{name: "unknown kind", files: map[string]string{"p/dot-a##class.work": "x"}, want: "unknown selector"},
+		{name: "two selectors", files: map[string]string{"p/dot-a##os.darwin##host.x": "x"}, want: "more than one"},
+		{name: "template on a directory", files: map[string]string{"p/dot-a.tmpl/x": "x"}, want: ".tmpl applies to files only"},
+		{name: "missing var", files: map[string]string{"p/dot-conf.tmpl": "{{ .Vars.personal.email }}"}, want: `map has no entry for key "personal"`},
+		{name: "static and template deploy the same target", files: map[string]string{"p/dot-a": "a", "p/dot-a.tmpl": "{{ .OS }}"}, want: "both deploy as dot-a"},
+		{name: "symlinked generated dir", files: map[string]string{"p/dot-conf.tmpl": "x"}, links: map[string]string{"p/.belay": "repo"}, want: "not a directory"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo, home := setup(t)
 			for file, content := range tt.files {
 				write(t, filepath.Join(repo, file), content)
+			}
+			for link, target := range tt.links {
+				symlink(t, filepath.Join(repo, target), filepath.Join(repo, link))
 			}
 			_, err := buildPlan(repo, home, nil)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {

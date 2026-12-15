@@ -52,6 +52,34 @@ func TestRenderCommand(t *testing.T) {
 	}
 }
 
+func TestRenderIgnoresUnrelatedBrokenTemplate(t *testing.T) {
+	repo, home := setupCLI(t)
+	write(t, filepath.Join(repo, "git", "dot-gitconfig.tmpl"), "email = {{ .Vars.personal.email }}\n")
+	write(t, filepath.Join(repo, ".belay", "vars", "personal.toml"), "email = \"repo@example.com\"\n")
+	write(t, filepath.Join(repo, "nvim", "dot-broken.tmpl"), "{{ .Vars.nope.key }}")
+	code, out, errs := exec(t, "render", "-C", repo, "--home", home, "~/.gitconfig")
+	if code != 0 || out != "email = repo@example.com\n" {
+		t.Fatalf("render with an unrelated broken template = %d %q %q", code, out, errs)
+	}
+}
+
+func TestVarsDirs(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/cfg")
+	got := varsDirs([]string{"/a", "/b"}, "", false)
+	want := []string{"/a/.belay/vars", "/b/.belay/vars", "/cfg/belay/vars"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("varsDirs = %v, want %v (repos in run order, then local)", got, want)
+	}
+	got = varsDirs([]string{"/a"}, "/custom/config.toml", true)
+	if len(got) != 1 || got[0] != "/a/.belay/vars" {
+		t.Fatalf("varsDirs with --no-local = %v, want only the repo dir", got)
+	}
+	got = varsDirs(nil, "/custom/config.toml", false)
+	if len(got) != 1 || got[0] != "/custom/vars" {
+		t.Fatalf("varsDirs with --local-config = %v, want the file's dir", got)
+	}
+}
+
 func TestVarsCommand(t *testing.T) {
 	repo, home := setupCLI(t)
 	write(t, filepath.Join(repo, ".belay", "vars", "personal.toml"), "email = \"repo@example.com\"\nname = \"Repo\"\n")

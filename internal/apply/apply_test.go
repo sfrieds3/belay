@@ -313,24 +313,62 @@ func TestRenderWritesAndPrunes(t *testing.T) {
 	}
 }
 
-func TestRenderRefusesSymlinkedDir(t *testing.T) {
+func TestRenderFailureBlocksDependentLinks(t *testing.T) {
 	root := t.TempDir()
-	outside := filepath.Join(root, "outside")
-	if err := os.MkdirAll(outside, 0o755); err != nil {
+	pkg := filepath.Join(root, "pkg")
+	home := filepath.Join(root, "home")
+	gen := filepath.Join(pkg, ".belay", "generated")
+	if err := os.MkdirAll(gen, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gen := filepath.Join(root, "pkg", ".belay", "generated")
-	symlink(t, outside, gen)
-
-	res := Run([]plan.Action{{
-		Type:   plan.Render,
-		Target: gen,
-		Files:  map[string]plan.RenderFile{"x": {Content: []byte("x"), Mode: 0o644}},
-	}}, []string{filepath.Join(root, "pkg")})
-	if len(res.Errors) != 1 {
-		t.Fatalf("wanted a refusal for a symlinked generated dir: %+v", res)
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
-		t.Fatalf("wrote through the symlink: %v, %v", entries, err)
+	// A symlinked subdirectory makes the render fail.
+	symlink(t, home, filepath.Join(gen, "dot-config"))
+	target := filepath.Join(home, ".config")
+	res := Run([]plan.Action{
+		{Type: plan.Render, Target: gen, Files: map[string]plan.RenderFile{"dot-config/x": {Content: []byte("x"), Mode: 0o644}}},
+		{Type: plan.Create, Target: target, Source: filepath.Join(gen, "dot-config")},
+	}, []string{pkg})
+	if len(res.Errors) != 1 {
+		t.Fatalf("wanted one render error: %+v", res)
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("linked to a failed render: %v", err)
+	}
+}
+
+func TestRenderRefusesSymlinks(t *testing.T) {
+	tests := []struct {
+		name string
+		link string // symlink below the package
+		file string // desired file, relative to the generated dir
+	}{
+		{"generated dir", ".belay/generated", "x"},
+		{"belay dir", ".belay", "x"},
+		{"subdirectory", ".belay/generated/dot-config", "dot-config/x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			pkg := filepath.Join(root, "pkg")
+			outside := filepath.Join(root, "outside")
+			if err := os.MkdirAll(outside, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			symlink(t, outside, filepath.Join(pkg, tt.link))
+			res := Run([]plan.Action{{
+				Type:   plan.Render,
+				Target: filepath.Join(pkg, ".belay", "generated"),
+				Files:  map[string]plan.RenderFile{tt.file: {Content: []byte("x"), Mode: 0o644}},
+			}}, []string{pkg})
+			if len(res.Errors) != 1 {
+				t.Fatalf("wanted a refusal for a symlinked %s: %+v", tt.name, res)
+			}
+			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+				t.Fatalf("wrote through the symlink: %v, %v", entries, err)
+			}
+		})
 	}
 }

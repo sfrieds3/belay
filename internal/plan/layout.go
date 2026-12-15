@@ -482,6 +482,14 @@ func (l *layout) readAlternates(ri int, source string, filter func(string) bool)
 		if filter != nil && !filter(e.Name()) {
 			continue
 		}
+		// Junk matches the name as written (so skip = ["*.tmpl"] can opt a
+		// repo out of templates) and the deploy name (so a selector does not
+		// hide it).
+		if skipped, err := junk(e.Name(), l.cfgs[ri].Skip); err != nil {
+			return nil, err
+		} else if skipped {
+			continue
+		}
 		a, err := l.parseEntry(source, e.Name())
 		if err != nil {
 			return nil, err

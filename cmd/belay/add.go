@@ -155,12 +155,17 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config}
 	}
+	vars, err := loadVars(roots, localConfig, noLocal)
+	if err != nil {
+		return fail(err.Error())
+	}
 	p, err := plan.Build(plan.Options{
 		Repos:    specs,
 		Home:     home,
 		Packages: []string{pkg},
 		NoPrune:  true,
 		Pending:  &plan.Pending{Target: target, Source: source},
+		Vars:     vars,
 	})
 	if err != nil {
 		return fail(err.Error())

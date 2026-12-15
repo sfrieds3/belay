@@ -11,7 +11,13 @@ import (
 
 	"github.com/sfrieds3/belay/internal/manifest"
 	"github.com/sfrieds3/belay/internal/plan"
+	"github.com/sfrieds3/belay/internal/render"
 )
+
+// loadVars reads the repo defaults and local overrides for a run.
+func loadVars(roots []string, localConfig string, noLocal bool) (map[string]map[string]any, error) {
+	return render.LoadVars(varsDirs(roots, localConfig, noLocal)...)
+}
 
 // varsDirs returns the template variable directories: every repo's committed
 // defaults in run order, then the machine's overrides beside the local config.
@@ -41,7 +47,14 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 	if len(args) == 0 {
 		return fmt.Errorf("render requires a target or package name")
 	}
-	all, err := plan.Templates(opts)
+	all, err := plan.Templates(opts, func(t plan.Template) bool {
+		for _, arg := range args {
+			if matchTemplateArg(arg, t, home) {
+				return true
+			}
+		}
+		return false
+	})
 	if err != nil {
 		return err
 	}
@@ -76,6 +89,15 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 	return nil
 }
 
+// matchTemplateArg reports whether an argument names a template: a ~/... or
+// absolute path is a target, anything else is a package name.
+func matchTemplateArg(arg string, t plan.Template, home string) bool {
+	if strings.HasPrefix(arg, "~") || filepath.IsAbs(arg) {
+		return filepath.Clean(manifest.ExpandHome(arg, home)) == t.Target
+	}
+	return t.Package == arg
+}
+
 // selectTemplates resolves each argument: a ~/... or absolute path is a target,
 // anything else is a package name that expands to all of its templates.
 func selectTemplates(all map[string]plan.Template, args []string, home string) ([]plan.Template, error) {
@@ -95,7 +117,7 @@ func selectTemplates(all map[string]plan.Template, args []string, home string) (
 		}
 		var found []plan.Template
 		for _, t := range all {
-			if t.Package == arg {
+			if matchTemplateArg(arg, t, home) {
 				found = append(found, t)
 			}
 		}

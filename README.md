@@ -166,7 +166,7 @@ Templates see the machine and the variable sets:
 | `{{ .Home }}` | the target home |
 | `{{ .Vars.NAME.KEY }}` | a variable from `NAME.toml` |
 
-Variables come from `<repo>/.belay/vars/<name>.toml` (committed defaults) and `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (per-machine overrides), merged in that order: tables merge key by key, everything else is replaced. A missing variable is an error, never an empty string. Repo defaults are public, so secrets belong in the local file.
+Variables come from `<repo>/.belay/vars/<name>.toml` (committed defaults) and `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (per-machine overrides), merged in that order: every repo in run order (a later repo wins), then the local directory, which follows `--local-config` and is skipped by `--no-local`. Tables merge key by key; everything else is replaced. A missing variable is an error, never an empty string. Repo defaults are public, so secrets belong in the local file.
 
 ```toml
 # ~/.config/belay/vars/personal.toml
@@ -180,7 +180,7 @@ email = "demo@example.com"
   editor = {{ if eq .OS "darwin" }}nvim{{ else }}vim{{ end }}
 ```
 
-`.tmpl` composes with `##` alternates: `.tmpl` is stripped first, then the selector, so `dot-gitconfig##os.darwin.tmpl` is the darwin variant, rendered. Only regular files render; a directory named `*.tmpl` is an error, and a static entry and a template entry deploying to the same target are a duplicate.
+`.tmpl` composes with `##` alternates: `.tmpl` is stripped first, then the selector, so `dot-gitconfig##os.darwin.tmpl` is the darwin variant, rendered. Only regular files render; a directory named `*.tmpl` is an error, and a static entry and a template entry deploying to the same target are a duplicate. A repo that already holds literal `*.tmpl` files can opt out with `skip = ["*.tmpl"]`.
 
 `belay render TARGET|PACKAGE` prints what would deploy, writing nothing: a target path (`~/.gitconfig`) or a package name (every template it deploys), with `--diff` to compare against the generated file. `belay vars` lists the merged sets with values redacted; `--show` reveals them and `--json` prints either.
 
