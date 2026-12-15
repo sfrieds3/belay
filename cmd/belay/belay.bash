@@ -16,7 +16,7 @@ _belay() {
     names=$(belay --names 2>/dev/null)
     flags+=" -w --with --no-prune --adopt"
   fi
-  [[ ${COMP_WORDS[1]} == status ]] || flags+=" --json"
+  [[ ${COMP_WORDS[1]} == status || ${COMP_WORDS[1]} == diff ]] || flags+=" --json"
 
   case $prev in
     -C|--dir|--home) COMPREPLY=($(compgen -d -- "$cur")); return ;;
@@ -32,7 +32,7 @@ _belay() {
     if [[ $cur == -* ]]; then
       COMPREPLY=($(compgen -W "$flags" -- "$cur"))
     else
-      COMPREPLY=($(compgen -W "add completion status unlink render vars $names" -- "$cur"))
+      COMPREPLY=($(compgen -W "add completion diff status unlink render vars $names" -- "$cur"))
     fi
     return
   fi

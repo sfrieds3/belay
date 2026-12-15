@@ -184,10 +184,13 @@ email = "demo@example.com"
 
 `belay render TARGET|PACKAGE` prints what would deploy, writing nothing: a target path (`~/.gitconfig`) or a package name (every template it deploys), with `--diff` to compare against the generated file. `belay vars` lists the merged sets with values redacted; `--show` reveals them and `--json` prints either.
 
+`belay diff` is read-only like `render --diff`, but covers the whole plan: for relink, replace, adopt, and render actions it compares the current target with what the action would put there and prints a unified diff for every file whose content differs. Use it to review content changes before applying. Actions whose old and new contents match still get a header, and conflicts are reported as usual.
+
 ## Usage
 
 ```
 belay [flags] [PACKAGE|GROUP...]
+belay diff [flags] [PACKAGE|GROUP...]
 belay status [flags] [PACKAGE|GROUP...]
 belay unlink [flags] PACKAGE|GROUP...
 belay add [flags] PATH PACKAGE

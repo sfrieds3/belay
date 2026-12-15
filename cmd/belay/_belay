@@ -19,7 +19,7 @@ _belay() {
     names=(${(f)"$(belay --names 2>/dev/null)"})
     flags+=(-w --with --no-prune --adopt)
   fi
-  [[ ${words[2]} == status ]] || flags+=(--json)
+  [[ ${words[2]} == status || ${words[2]} == diff ]] || flags+=(--json)
 
   # A flag waiting for its argument.
   case ${words[CURRENT-1]} in
@@ -39,6 +39,7 @@ _belay() {
       local -a commands=(
         'add:move a file into a package and link it'
         'completion:print a shell completion script'
+        'diff:show plan changes as content diffs'
         'status:inspect deployed links without changing files'
         'unlink:remove deployed package or group links'
         'render:print rendered templates without writing'
