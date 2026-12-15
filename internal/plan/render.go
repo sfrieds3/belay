@@ -62,7 +62,10 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action,
 	for _, e := range entries {
 		content, err := render.RenderFrom(e.source, p.l.data, p.l.fs.readFile)
 		if err != nil {
-			return nil, err
+			// One broken template is this package's problem: report it against
+			// the generated directory so the rest of the plan still runs, and
+			// leave the conflict to make the plan exit 2 as a refusal does.
+			return &Action{Type: Conflict, Target: genDir, Source: pkgDir, Detail: err.Error()}, nil
 		}
 		info, err := p.l.fs.stat(e.source)
 		if err != nil {

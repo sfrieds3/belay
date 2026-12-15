@@ -252,7 +252,15 @@ func (p *planner) actions() ([]Action, error) {
 	if err != nil {
 		return nil, err
 	}
-	actions := append(renderActions, plans...)
+	// A package whose templates failed to render contributes a conflict instead
+	// of a generated tree, so nothing may link into it this run.
+	failed := map[string]bool{}
+	for _, a := range renderActions {
+		if a.IsConflict() {
+			failed[a.Target] = true
+		}
+	}
+	actions := append(renderActions, withoutSourcesUnder(plans, failed)...)
 	if !p.noPrune {
 		pruned, err := p.prune()
 		if err != nil {
@@ -562,6 +570,21 @@ func pathWithin(path, root string) bool {
 		return true
 	}
 	return strings.HasPrefix(path, root+string(filepath.Separator))
+}
+
+// withoutSourcesUnder drops the actions whose source lives in one of dirs.
+func withoutSourcesUnder(actions []Action, dirs map[string]bool) []Action {
+	if len(dirs) == 0 {
+		return actions
+	}
+	out := make([]Action, 0, len(actions))
+	for _, a := range actions {
+		if a.Source != "" && underAny(a.Source, dirs) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 func underAny(path string, set map[string]bool) bool {
