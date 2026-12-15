@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/sfrieds3/belay/compare/v0.6.0...v0.7.0) (2026-12-15)
+
+
+### Features
+
+* **plan:** render .tmpl files into .belay/generated ([#47](https://github.com/sfrieds3/belay/issues/47)) ([af2f692](https://github.com/sfrieds3/belay/commit/af2f69298e0e0fc18ed0876351c889cd504cbf54))
+* **plan:** select ## file alternates per machine ([#45](https://github.com/sfrieds3/belay/issues/45)) ([b7f4ea3](https://github.com/sfrieds3/belay/commit/b7f4ea3b0e5f6d935dcd32d6df5c43b8acb5a2ab))
+
 ## [0.6.0](https://github.com/sfrieds3/belay/compare/v0.5.1...v0.6.0) (2026-12-14)
 
 
