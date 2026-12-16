@@ -374,6 +374,61 @@ func TestTemplateRendersAndLinks(t *testing.T) {
 	want(t, names(build(t, repo, home, "", vars), home), nil)
 }
 
+func TestTemplateRenderErrorIsAConflict(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "bad", "dot-broken.tmpl"), "{{ .Vars.nope.value }}\n")
+	write(t, filepath.Join(repo, "good", "dot-good.tmpl"), "ok\n")
+
+	p := build(t, repo, home, "")
+	if !p.HasConflicts() {
+		t.Fatalf("expected a conflict, got %v", names(p, home))
+	}
+	genDir := filepath.Join(repo, "bad", ".belay", "generated")
+	var detail string
+	found := false
+	for _, a := range p.Actions {
+		if a.IsConflict() && a.Target == genDir {
+			found, detail = true, a.Detail
+		}
+	}
+	if !found {
+		t.Fatalf("no conflict on %s, got %v", genDir, names(p, home))
+	}
+	if !strings.Contains(detail, "dot-broken.tmpl") {
+		t.Fatalf("conflict detail %q does not name the template", detail)
+	}
+	// The unrelated package still renders, and nothing links into the
+	// generated tree that was never written.
+	goodGen := filepath.Join(repo, "good", ".belay", "generated")
+	var renders int
+	for _, a := range p.Actions {
+		if a.Type == plan.Render && a.Target == goodGen {
+			renders++
+		}
+		if a.Type == plan.Create && a.Source != "" && strings.Contains(a.Source, filepath.Join("bad", ".belay", "generated")) {
+			t.Fatalf("planned a link into a generated tree that failed to render: %v", a)
+		}
+	}
+	if renders != 1 {
+		t.Fatalf("render actions for %s = %d, want 1", goodGen, renders)
+	}
+}
+
+func TestTemplateRenderErrorKeepsTheRestOfThePlan(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "bad", "dot-broken.tmpl"), "{{ .Vars.nope.value }}\n")
+	write(t, filepath.Join(repo, "good", "dot-good.tmpl"), "ok\n")
+
+	p := build(t, repo, home, "")
+	res := run(t, p, repo)
+	if res.Conflicts != 1 {
+		t.Fatalf("conflicts = %d, want 1", res.Conflicts)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".good")); err != nil || string(data) != "ok\n" {
+		t.Fatalf("~/.good = %q, %v; want the other package applied", data, err)
+	}
+}
+
 func TestTemplateAlternatesSelectOne(t *testing.T) {
 	goos := runtime.GOOS
 	otherOS := "darwin"
@@ -453,7 +508,6 @@ func TestEntryErrors(t *testing.T) {
 		{name: "unknown kind", files: map[string]string{"p/dot-a##class.work": "x"}, want: "unknown selector"},
 		{name: "two selectors", files: map[string]string{"p/dot-a##os.darwin##host.x": "x"}, want: "more than one"},
 		{name: "template on a directory", files: map[string]string{"p/dot-a.tmpl/x": "x"}, want: ".tmpl applies to files only"},
-		{name: "missing var", files: map[string]string{"p/dot-conf.tmpl": "{{ .Vars.personal.email }}"}, want: `map has no entry for key "personal"`},
 		{name: "static and template deploy the same target", files: map[string]string{"p/dot-a": "a", "p/dot-a.tmpl": "{{ .OS }}"}, want: "both deploy as dot-a"},
 		{name: "symlinked generated dir", files: map[string]string{"p/dot-conf.tmpl": "x"}, links: map[string]string{"p/.belay": "repo"}, want: "not a directory"},
 	}
