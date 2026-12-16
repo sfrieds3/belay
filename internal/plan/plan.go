@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -56,6 +57,8 @@ type Action struct {
 	Source string
 	Detail string
 	Home   string // trusted home root for unlink actions
+	// RenderFailed distinguishes a failed render from a placement conflict.
+	RenderFailed bool
 	// Files is a Render action's desired directory content, keyed by path
 	// relative to Target. It is never serialized.
 	Files map[string]RenderFile
@@ -256,13 +259,13 @@ func (p *planner) actions() ([]Action, error) {
 	// of a generated tree, so nothing may link into it this run.
 	failed := map[string]bool{}
 	for _, a := range renderActions {
-		if a.IsConflict() {
+		if a.RenderFailed {
 			failed[a.Target] = true
 		}
 	}
-	actions := append(renderActions, withoutSourcesUnder(plans, failed)...)
+	actions := append(renderActions, deferFailedPlacements(plans, failed, p.migrating)...)
 	if !p.noPrune {
-		pruned, err := p.prune()
+		pruned, err := p.prune(failed)
 		if err != nil {
 			return nil, err
 		}
@@ -504,7 +507,7 @@ func (p *planner) pruneRoots() []string {
 	return sorted
 }
 
-func (p *planner) prune() ([]Action, error) {
+func (p *planner) prune(failed map[string]bool) ([]Action, error) {
 	seen := map[string]bool{}
 	var actions []Action
 	dirs := directoryScan{home: p.home, checked: map[string]bool{}}
@@ -541,8 +544,8 @@ func (p *planner) prune() ([]Action, error) {
 			if err != nil {
 				continue // vanished or unreadable: leave it
 			}
-			// Foreign links are never touched; only links into a repo are ours.
-			if !p.owns(resolved) {
+			// Keep the last good output reachable while its tree cannot render.
+			if !p.owns(resolved) || underAny(resolved, failed) {
 				continue
 			}
 			seen[path] = true
@@ -572,19 +575,27 @@ func pathWithin(path, root string) bool {
 	return strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
-// withoutSourcesUnder drops the actions whose source lives in one of dirs.
-func withoutSourcesUnder(actions []Action, dirs map[string]bool) []Action {
-	if len(dirs) == 0 {
+// deferFailedPlacements keeps a folded link intact if its migration would
+// leave out a replacement. Its dependent actions must wait as well.
+func deferFailedPlacements(actions []Action, failed, migrating map[string]bool) []Action {
+	if len(failed) == 0 {
 		return actions
 	}
-	out := make([]Action, 0, len(actions))
+	deferred := map[string]bool{}
 	for _, a := range actions {
-		if a.Source != "" && underAny(a.Source, dirs) {
+		if a.Source == "" || !underAny(a.Source, failed) {
 			continue
 		}
-		out = append(out, a)
+		deferred[a.Target] = true
+		for d := filepath.Dir(a.Target); d != filepath.Dir(d); d = filepath.Dir(d) {
+			if migrating[d] {
+				deferred[d] = true
+				break
+			}
+		}
 	}
-	return out
+	// Keep the migration markers so pruning still skips the folded subtree.
+	return slices.DeleteFunc(actions, func(a Action) bool { return underAny(a.Target, deferred) })
 }
 
 func underAny(path string, set map[string]bool) bool {
