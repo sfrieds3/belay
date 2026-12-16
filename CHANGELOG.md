@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0](https://github.com/sfrieds3/belay/compare/v0.8.0...v0.9.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** add belay diff to show plan changes as content diffs ([#55](https://github.com/sfrieds3/belay/issues/55)) ([ffd8f6f](https://github.com/sfrieds3/belay/commit/ffd8f6f2b30f42ef590c43bf23817c29a78267b0))
+
+
+### Bug Fixes
+
+* **plan:** preserve working links when templates fail to render ([#58](https://github.com/sfrieds3/belay/issues/58)) ([344f4e9](https://github.com/sfrieds3/belay/commit/344f4e9bc6ad3d20894aad374e7e29ac9ec3cb59))
+* **plan:** report a template render error as a conflict on its package ([#57](https://github.com/sfrieds3/belay/issues/57)) ([696c0b7](https://github.com/sfrieds3/belay/commit/696c0b7684058faff18a2c48f41b2a2622dbb20b))
+
 ## [0.8.0](https://github.com/sfrieds3/belay/compare/v0.7.0...v0.8.0) (2026-12-15)
 
 
