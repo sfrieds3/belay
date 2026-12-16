@@ -429,6 +429,71 @@ func TestTemplateRenderErrorKeepsTheRestOfThePlan(t *testing.T) {
 	}
 }
 
+func TestTemplateRenderErrorDefersFoldedMigration(t *testing.T) {
+	repo, home := setup(t)
+	source := filepath.Join(repo, "demo", "dot-config", "demo")
+	write(t, filepath.Join(source, "settings"), "plain")
+	write(t, filepath.Join(source, "sibling", "extra"), "extra")
+	run(t, build(t, repo, home, ""), repo)
+	folded := filepath.Join(home, ".config")
+	before := readlink(t, folded)
+
+	template := filepath.Join(source, "settings##os."+runtime.GOOS+".tmpl")
+	write(t, template, "{{ .Vars.nope.value }}")
+	p := build(t, repo, home, "")
+	if p.HasChanges() || !p.HasConflicts() {
+		t.Fatalf("expected only a render conflict, got %v", names(p, home))
+	}
+	run(t, p, repo)
+	if got := readlink(t, folded); got != before {
+		t.Fatalf("folded link changed from %q to %q", before, got)
+	}
+	target := filepath.Join(folded, "demo", "settings")
+	if data, err := os.ReadFile(target); err != nil || string(data) != "plain" {
+		t.Fatalf("settings = %q, %v; want the original file", data, err)
+	}
+
+	write(t, template, "rendered")
+	run(t, build(t, repo, home, ""), repo)
+	if data, err := os.ReadFile(target); err != nil || string(data) != "rendered" {
+		t.Fatalf("settings after recovery = %q, %v; want rendered", data, err)
+	}
+}
+
+func TestTemplateRenderErrorDefersPruneAfterRename(t *testing.T) {
+	repo, home := setup(t)
+	pkg := filepath.Join(repo, "demo")
+	oldTemplate, newTemplate := filepath.Join(pkg, "dot-demo.tmpl"), filepath.Join(pkg, "dot-demo.conf.tmpl")
+	oldTarget, newTarget := filepath.Join(home, ".demo"), filepath.Join(home, ".demo.conf")
+	write(t, oldTemplate, "old output")
+	run(t, build(t, repo, home, ""), repo)
+	if err := os.Rename(oldTemplate, newTemplate); err != nil {
+		t.Fatal(err)
+	}
+	write(t, newTemplate, "{{ .Vars.nope.value }}")
+	stale := filepath.Join(home, ".stale")
+	symlink(t, filepath.Join(pkg, "dot-stale"), stale)
+	p := build(t, repo, home, "")
+	run(t, p, repo)
+	if data, err := os.ReadFile(oldTarget); err != nil || string(data) != "old output" {
+		t.Fatalf("old deployment = %q, %v; want the last good output", data, err)
+	}
+	for _, target := range []string{newTarget, stale} {
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			t.Fatalf("%s should be absent: %v", target, err)
+		}
+	}
+
+	write(t, newTemplate, "new output")
+	run(t, build(t, repo, home, ""), repo)
+	if _, err := os.Lstat(oldTarget); !os.IsNotExist(err) {
+		t.Fatalf("old link should be pruned after recovery: %v", err)
+	}
+	if data, err := os.ReadFile(newTarget); err != nil || string(data) != "new output" {
+		t.Fatalf("new deployment = %q, %v; want the new output", data, err)
+	}
+}
+
 func TestTemplateAlternatesSelectOne(t *testing.T) {
 	goos := runtime.GOOS
 	otherOS := "darwin"

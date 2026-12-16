@@ -198,8 +198,11 @@ func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options
 	for _, a := range p.Actions {
 		if a.IsConflict() {
 			conflicts++
-			if !quiet {
+			switch {
+			case !quiet:
 				fmt.Fprintln(stdout, formatAction(a, home, out))
+			case a.RenderFailed:
+				fail(a.Detail)
 			}
 			continue
 		}

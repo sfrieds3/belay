@@ -137,3 +137,20 @@ func TestDiffCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestQuietDiffReportsTemplateError(t *testing.T) {
+	repo, home := setupCLI(t)
+	args := []string{"diff", "--quiet", "-C", repo, "--home", home}
+	write(t, filepath.Join(repo, "git", "dot-broken.tmpl"), "{{ .Vars.nope.value }}\n")
+
+	code, out, errs := exec(t, args...)
+	if code != 2 || out != "" || !strings.Contains(errs, "dot-broken.tmpl") || !strings.Contains(errs, "nope") {
+		t.Fatalf("quiet diff with only a render error = %d %q %q", code, out, errs)
+	}
+
+	write(t, filepath.Join(repo, "nvim", "dot-demo.tmpl"), "unrelated output\n")
+	code, out, errs = exec(t, args...)
+	if code != 2 || !strings.Contains(out, "+unrelated output") || !strings.Contains(errs, "dot-broken.tmpl") {
+		t.Fatalf("quiet diff with an unrelated change = %d %q %q", code, out, errs)
+	}
+}
