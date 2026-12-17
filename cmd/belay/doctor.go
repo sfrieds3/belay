@@ -17,7 +17,7 @@ import (
 type doctorOptions struct {
 	dirs                       []string
 	home, localConfig, profile string
-	noLocal, quiet             bool
+	noLocal, noForeign, quiet  bool
 }
 
 func runDoctor(fs *flag.FlagSet, stdout io.Writer, out painter, fail func(string), opts doctorOptions) int {
@@ -57,7 +57,7 @@ func inspectDeployment(opts doctorOptions, report func(error)) {
 		return
 	}
 	if len(runs) > 0 {
-		reportLayout(plan.Doctor(repoSpecs(runs), home, vars, report), home, report)
+		reportLayout(plan.Doctor(repoSpecs(runs), home, vars, report), home, opts.noForeign, report)
 	}
 }
 
@@ -104,11 +104,13 @@ func withoutGlobalLinks(local *manifest.Config) *manifest.Config {
 	return &cfg
 }
 
-func reportLayout(layout *plan.Report, home string, report func(error)) {
+func reportLayout(layout *plan.Report, home string, noForeign bool, report func(error)) {
 	badLink := map[string]bool{}
 	for _, link := range layout.Links {
 		if link.Dangling || link.Repo == "" {
-			report(fmt.Errorf("%s", formatObservedLink(link, home, painter{})))
+			if !noForeign || link.Repo != "" {
+				report(fmt.Errorf("%s", formatObservedLink(link, home, painter{})))
+			}
 			badLink[link.Target] = true
 		}
 	}

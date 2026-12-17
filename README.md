@@ -209,6 +209,7 @@ belay completion (zsh|bash|fish)
       --local-config FILE  local config (default:
                            $XDG_CONFIG_HOME/belay/config.toml)
       --no-local           skip the local config
+      --no-foreign         doctor: hide foreign links
   -n, --check              dry run: print the plan; exit 1 if anything would
                            change
       --no-prune           do not remove stale links
@@ -263,7 +264,7 @@ The inventory covers every package of the supplied repos, including packages not
 
 The action list uses the same repo, profile, package, and group selection as deployment, and respects `--no-prune`. `--adopt` does not hide conflicts in status, and `--quiet` hides healthy managed links and the summary. Exit codes: `0` in sync, `1` drift, dangling links, or missing config sources, `2` conflicts or errors. To deploy a package named `status`, use `belay -- status`.
 
-`belay doctor` reports layout problems in one read-only pass. It checks all packages and optional groups in the resolved repos, not just the ones a profile would deploy. It reports config and vars errors, duplicate targets, template failures, blocked placements, foreign or dangling links in the status inventory, and orphaned `.belay/generated` directories. It does not report links or generated files that simply haven't been deployed yet.
+`belay doctor` reports layout problems in one read-only pass. It checks all packages and optional groups in the resolved repos, not just the ones a profile would deploy. It reports config and vars errors, duplicate targets, template failures, blocked placements, foreign or dangling links in the status inventory, and orphaned `.belay/generated` directories. It does not report links or generated files that simply haven't been deployed yet. `--no-foreign` hides foreign links from the inventory, including dangling ones, while still reporting managed links, conflicts, and other findings.
 
 ```sh
 belay doctor -C ~/dotfiles -C ~/work-dotfiles
