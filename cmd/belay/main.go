@@ -51,6 +51,7 @@ Flags:
       --local-config FILE  local config (default:
                            $XDG_CONFIG_HOME/belay/config.toml)
       --no-local           skip the local config
+      --no-foreign         doctor: hide foreign links
   -n, --check              dry run: print the plan; exit 1 if anything would
                            change
       --no-prune           do not remove stale links
@@ -127,6 +128,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		profile     string
 		localConfig string
 		noLocal     bool
+		noForeign   bool
 		check       bool
 		noPrune     bool
 		adopt       bool
@@ -149,6 +151,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&profile, "profile", "", "active profile")
 	fs.StringVar(&localConfig, "local-config", "", "local config file")
 	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
+	if command == "doctor" {
+		fs.BoolVar(&noForeign, "no-foreign", false, "hide foreign links")
+	}
 	if command != "doctor" {
 		fs.BoolVar(&check, "n", false, "dry run")
 		fs.BoolVar(&check, "check", false, "dry run")
@@ -196,7 +201,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fail := func(msg string) { fmt.Fprintln(stderr, errs.red("belay: "+msg)) }
 	if command == "doctor" {
 		return runDoctor(fs, stdout, out, fail, doctorOptions{
-			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, quiet: quiet,
+			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, noForeign: noForeign, quiet: quiet,
 		})
 	}
 	if command == "unlink" && !namesOnly && fs.NArg() == 0 {
