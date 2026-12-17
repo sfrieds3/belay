@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/sfrieds3/belay/compare/v0.9.0...v0.9.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **cli:** report the installed belay version ([#61](https://github.com/sfrieds3/belay/issues/61)) ([c7f23c0](https://github.com/sfrieds3/belay/commit/c7f23c00b7e0b2d15bd075474705427fd478c120))
+
 ## [0.9.0](https://github.com/sfrieds3/belay/compare/v0.8.0...v0.9.0) (2026-12-16)
 
 
