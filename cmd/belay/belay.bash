@@ -17,7 +17,7 @@ _belay() {
     flags+=" -w --with --no-prune --adopt"
   fi
   case ${COMP_WORDS[1]} in
-    doctor) flags="-C --dir --home -p --profile --local-config --no-local -q --quiet --color --version --help" ;;
+    doctor) flags="-C --dir --home -p --profile --local-config --no-local --no-foreign -q --quiet --color --version --help" ;;
     status|diff) ;;
     *) flags+=" --json" ;;
   esac

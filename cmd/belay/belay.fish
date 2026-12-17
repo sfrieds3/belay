@@ -14,6 +14,7 @@ complete -c belay -s w -l with -n 'not __belay_is_unlink; and not __fish_seen_su
 complete -c belay -s p -l profile -d 'active profile' -r
 complete -c belay -l local-config -d 'local config file' -r -F
 complete -c belay -l no-local -d 'skip the local config'
+complete -c belay -l no-foreign -n '__fish_seen_subcommand_from doctor' -d 'hide foreign links'
 complete -c belay -s n -l check -n 'not __fish_seen_subcommand_from doctor' -d 'dry run: print the plan'
 complete -c belay -l no-prune -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'do not remove stale links'
 complete -c belay -l adopt -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'adopt existing real files into the repo'
