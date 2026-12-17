@@ -300,4 +300,7 @@ belay completion fish > ~/.config/fish/completions/belay.fish
 just build   # bin/belay
 just test
 just check   # gofmt, vet, race tests
+just hooks   # enable the commit-msg hook
 ```
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`type(scope): description`), because releases are versioned from them. `just hooks` enables the local `commit-msg` check; CI also validates every commit in a pull request.

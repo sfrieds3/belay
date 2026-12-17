@@ -9,6 +9,8 @@ them, and `cmd/belay` is the CLI.
 - `just build` builds `bin/belay`; `just install` puts it on `PATH`.
 - `just check` runs gofmt, vet, and the race tests. Run it before claiming a
   change works.
+- Commit messages are conventional commits (`type(scope): description`);
+  `just hooks` enables the local commit-msg check.
 - Flag or config changes usually need three places kept in step: the usage text
   and README, the completion scripts in `cmd/belay`, and tests.
 
