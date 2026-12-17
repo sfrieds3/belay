@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 
 	"github.com/sfrieds3/belay/internal/apply"
@@ -17,7 +18,17 @@ import (
 )
 
 // version is set at release time with -X main.version.
-var version = "dev"
+var version string
+
+func reportedVersion(stamped string, info *debug.BuildInfo) string {
+	if stamped != "" {
+		return stamped
+	}
+	if info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "dev"
+}
 
 const usageText = `belay links dotfiles repos into place.
 
@@ -186,7 +197,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if showVer {
-		fmt.Fprintf(stdout, "belay %s\n", version)
+		info, _ := debug.ReadBuildInfo()
+		fmt.Fprintf(stdout, "belay %s\n", reportedVersion(version, info))
 		return 0
 	}
 	mode := colorMode(color)
