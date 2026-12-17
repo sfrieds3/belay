@@ -60,17 +60,137 @@ func TestPerRepoScoping(t *testing.T) {
 	if strings.Count(out, "~/.only") != 1 {
 		t.Fatalf("scoped link applied more than once: %q", out)
 	}
-
 }
 
-func TestUnscopedLocalLinksWithMultipleRepos(t *testing.T) {
+func TestMachineWideLocalLinks(t *testing.T) {
 	repoA, repoB, home := setupTwo(t)
-	write(t, filepath.Join(repoA, "pa", "x.conf"), "x")
-	localConfig(t, fmt.Sprintf("repos = [%q, %q]\n\n[links]\n\"~/.x\" = \"pa/x.conf\"\n", repoA, repoB))
+	source := filepath.Join(t.TempDir(), "external.conf")
+	write(t, source, "external")
+	localConfig(t, fmt.Sprintf(`repos = [%q, %q]
 
-	code, _, stderr := exec(t, "--home", home, "-n")
-	if code != 2 || !strings.Contains(stderr, "[projects]") {
-		t.Fatalf("unscoped local links = %d %q", code, stderr)
+[links]
+"~/.config/local.conf" = %q
+
+[profiles.solo]
+repos = [%q]
+packages = ["pb"]
+
+[projects.%q.links]
+"~/.scoped.conf" = "pa/dot-config/common/a.conf"
+`, repoA, repoB, source, repoB, repoA))
+
+	base := []string{"--home", home}
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		want   int
+		scoped bool
+	}{
+		{"configured repos", nil, 1, true},
+		{"reversed repos", []string{"-C", repoB, "-C", repoA}, 1, true},
+		{"one repo", []string{"-C", repoB}, 1, false},
+		{"profile selects repo and package", []string{"--profile", "solo"}, 1, false},
+		{"no local config", []string{"-C", repoA, "-C", repoB, "--no-local"}, 0, false},
+		{"selected package", []string{"pa"}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, stderr := exec(t, append([]string{"-n", "--home", home}, tc.args...)...)
+			if code != 1 || stderr != "" || strings.Count(out, "+ ~/.config/local.conf") != tc.want ||
+				strings.Contains(out, "+ ~/.scoped.conf") != tc.scoped {
+				t.Fatalf("dry run = %d, out=%q stderr=%q", code, out, stderr)
+			}
+		})
+	}
+	target := filepath.Join(home, ".config/local.conf")
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("dry runs wrote the target: %v", err)
+	}
+	if code, out, stderr := exec(t, base...); code != 0 {
+		t.Fatalf("deploy = %d, out=%q stderr=%q", code, out, stderr)
+	}
+	if got, err := os.Readlink(target); err != nil || got != source {
+		t.Fatalf("link destination = %q, %v; want %q", got, err, source)
+	}
+	checkStatus(t, 0, append([]string{"status"}, base...), []string{"managed local [links]: ~/.config/local.conf"}, []string{"foreign:"})
+	if code, out, stderr := exec(t, append([]string{"doctor"}, base...)...); code != 0 {
+		t.Fatalf("doctor = %d, out=%q stderr=%q", code, out, stderr)
+	}
+}
+
+func TestMachineWideLocalLinkCollisions(t *testing.T) {
+	repoA, repoB, home := setupTwo(t)
+	write(t, filepath.Join(home, "source.conf"), "local")
+	localConfig(t, fmt.Sprintf(`repos = [%q, %q]
+
+[links]
+"~/.config/common" = "~/source.conf"
+`, repoA, repoB))
+	code, _, stderr := exec(t, "--home", home, "-n", "pb")
+	if code != 2 || !strings.Contains(stderr, "duplicate target ~/.config/common") || !strings.Contains(stderr, "local [links]") ||
+		(!strings.Contains(stderr, "in "+repoA) && !strings.Contains(stderr, "in "+repoB)) {
+		t.Fatalf("package collision = %d %q", code, stderr)
+	}
+
+	localConfig(t, fmt.Sprintf(`repos = [%q, %q]
+
+[links]
+"~/.tool" = "~/source.conf"
+
+[projects.%q.links]
+%q = "pa/dot-config/common/a.conf"
+`, repoA, repoB, repoA, filepath.Join(home, ".tool")))
+	code, _, stderr = exec(t, "--home", home, "-n")
+	if code != 2 || !strings.Contains(stderr, "duplicate target ~/.tool") || !strings.Contains(stderr, "links in "+repoA+" and local [links]") {
+		t.Fatalf("project collision = %d %q", code, stderr)
+	}
+}
+
+func TestMachineWideLocalLinksPreserveConflictingTargets(t *testing.T) {
+	repoA, repoB, home := setupTwo(t)
+	source := filepath.Join(t.TempDir(), "external.conf")
+	write(t, source, "external")
+	localConfig(t, fmt.Sprintf(`repos = [%q, %q]
+
+[links]
+"~/.real" = %q
+"~/.foreign" = %q
+`, repoA, repoB, source, source))
+	real, foreign := filepath.Join(home, ".real"), filepath.Join(home, ".foreign")
+	write(t, real, "keep")
+	other := filepath.Join(t.TempDir(), "other.conf")
+	write(t, other, "other")
+	if err := os.Symlink(other, foreign); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := exec(t, "--home", home, "--adopt")
+	if code != 2 || !strings.Contains(out, "! ~/.real") || !strings.Contains(out, "! ~/.foreign") {
+		t.Fatalf("conflicting targets = %d, out=%q stderr=%q", code, out, stderr)
+	}
+	if readFile(t, real) != "keep" || isLink(real) || readFile(t, source) != "external" {
+		t.Fatal("adopt changed real target or machine-wide source")
+	}
+	if got, err := os.Readlink(foreign); err != nil || got != other {
+		t.Fatalf("foreign link was changed: %q, %v", got, err)
+	}
+}
+
+func TestLocalLinkScopeErrors(t *testing.T) {
+	repoA, repoB, home := setupTwo(t)
+	for _, tc := range []struct {
+		name, links string
+		args        []string
+		want        string
+	}{
+		{"repo-relative machine link", "[links]", []string{"-C", repoA}, "must be absolute or ~/..."},
+		{"unscoped group link with multiple repos", "[optional.demo.links]", nil, "[optional.NAME.links] must be scoped"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			localConfig(t, fmt.Sprintf("repos = [%q, %q]\n%s\n'~/.tool' = 'pa/tool'\n", repoA, repoB, tc.links))
+			code, _, stderr := exec(t, append([]string{"--home", home, "-n"}, tc.args...)...)
+			if code != 2 || !strings.Contains(stderr, tc.want) || !strings.Contains(stderr, "[projects]") {
+				t.Fatalf("scope error = %d %q", code, stderr)
+			}
+		})
 	}
 }
 

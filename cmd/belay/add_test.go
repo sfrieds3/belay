@@ -230,3 +230,20 @@ func TestAddRefusesRelativeLinkOut(t *testing.T) {
 		t.Fatal("inner relative link broken by the move")
 	}
 }
+
+func TestAddDoesNotTakeOverMachineWideLinkTarget(t *testing.T) {
+	repoA, repoB, home := setupTwo(t)
+	localConfig(t, "[links]\n'~/.tool' = '~/source'\n")
+	target := filepath.Join(home, ".tool")
+	write(t, target, "keep")
+	code, _, stderr := exec(t, "add", "-C", repoA, "-C", repoB, "--home", home, target, "pa")
+	if code != 2 || !strings.Contains(stderr, "duplicate target ~/.tool") || !strings.Contains(stderr, "local [links]") {
+		t.Fatalf("add collision = %d %q", code, stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(repoA, "pa", "dot-tool")); !os.IsNotExist(err) {
+		t.Fatalf("add should not have moved the target into the repo: %v", err)
+	}
+	if got := readFile(t, target); got != "keep" {
+		t.Errorf("target contents changed: %q", got)
+	}
+}

@@ -25,8 +25,8 @@ type Package struct {
 }
 
 // owner identifies who contributed a target: a package, a group's links, or a
-// repo's top-level links. The repo index keeps same-named packages in different
-// repos distinct.
+// repo's top-level links, or machine-wide local links. The repo index keeps
+// same-named packages in different repos distinct.
 type owner struct {
 	repo int
 	name string
@@ -51,7 +51,7 @@ type node struct {
 type configLink struct {
 	target string
 	source string
-	owner  owner // "links" or "optional.NAME" of one repo
+	owner  owner
 }
 
 // layout is the fully folded tree for every package of every repo, selected or
@@ -95,6 +95,9 @@ type templateEntry struct {
 
 // Config link owners. They share the selection namespace with package names.
 const defaultLinksOwner = "links"
+const localLinksRepo = -1
+
+var localLinksOwner = owner{repo: localLinksRepo, name: defaultLinksOwner}
 
 func groupLinksOwner(group string) string { return "optional." + group }
 
@@ -337,11 +340,11 @@ func junk(rel string, patterns []string) (bool, error) {
 
 func (l *layout) register(target, source string, isDir bool, o owner) error {
 	if prev, ok := l.nodes[target]; ok {
-		if prev.isDir != isDir {
-			return fmt.Errorf("target %s is both a file (%s) and a directory (%s)", Abbrev(target, l.home), prev.source, source)
-		}
 		if prev.config != o.isConfig() {
 			return l.duplicateTarget(target, l.otherOwner(prev, o), o)
+		}
+		if prev.isDir != isDir {
+			return fmt.Errorf("target %s is both a file (%s) and a directory (%s)", Abbrev(target, l.home), prev.source, source)
 		}
 		if !isDir && prev.source != source {
 			return l.duplicateTarget(target, l.otherOwner(prev, o), o)
@@ -373,6 +376,9 @@ func (l *layout) duplicateTarget(target string, a, b owner) error {
 // ownerName renders an owner for error messages. Single-repo runs keep the bare
 // name; multi-repo runs add the repo.
 func (l *layout) ownerName(o owner) string {
+	if o == localLinksOwner {
+		return "local [links]"
+	}
 	if len(l.repos) == 1 {
 		return o.name
 	}
@@ -535,40 +541,33 @@ func (l *layout) parseEntry(source, name string) (alternate, error) {
 	return a, nil
 }
 
-// resolveConfigLinks expands one repo's config link tables into absolute
-// targets and sources. A ~ path is relative to the target home, and a source
-// that is not ~-prefixed or absolute is relative to that repo.
-func (l *layout) resolveConfigLinks(ri int, cfg *manifest.Config) ([]configLink, error) {
-	var out []configLink
-	add := func(name string, links map[string]string) {
-		targets := make([]string, 0, len(links))
-		for target := range links {
-			targets = append(targets, target)
-		}
-		sort.Strings(targets)
-		for _, target := range targets {
-			resolvedTarget := expandConfigPath(target, l.home)
-			resolvedSource := expandConfigPath(links[target], l.home)
-			if !filepath.IsAbs(resolvedSource) {
-				resolvedSource = filepath.Join(l.repos[ri], resolvedSource)
+// addConfigLinks records the link table in target order. Only repo-scoped
+// links can resolve a relative source against a repo root.
+func (l *layout) addConfigLinks(o owner, links map[string]string) error {
+	targets := make([]string, 0, len(links))
+	for target := range links {
+		targets = append(targets, target)
+	}
+	sort.Strings(targets)
+	for _, target := range targets {
+		source := expandConfigPath(links[target], l.home)
+		if !filepath.IsAbs(source) {
+			if o == localLinksOwner {
+				err := fmt.Errorf("local [links] target %q: source %q must be absolute or ~/...; use [projects] for repo-relative sources", target, links[target])
+				if l.stop(err) {
+					return err
+				}
+				continue
 			}
-			out = append(out, configLink{
-				target: filepath.Clean(resolvedTarget),
-				source: filepath.Clean(resolvedSource),
-				owner:  owner{repo: ri, name: name},
-			})
+			source = filepath.Join(l.repos[o.repo], source)
 		}
+		l.config = append(l.config, configLink{
+			target: filepath.Clean(expandConfigPath(target, l.home)),
+			source: filepath.Clean(source),
+			owner:  o,
+		})
 	}
-	add(defaultLinksOwner, cfg.Links)
-	names := make([]string, 0, len(cfg.Optional))
-	for name := range cfg.Optional {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		add(groupLinksOwner(name), cfg.Optional[name].Links)
-	}
-	return out, nil
+	return nil
 }
 
 // expandConfigPath replaces a leading ~ with home.
@@ -595,9 +594,10 @@ type RepoSpec struct {
 
 // buildLayout maps every package of every repo into home and folds the result
 // across all of them.
-func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]map[string]any, report func(error)) (*layout, error) {
+func buildLayout(opts Options, report func(error)) (*layout, error) {
+	home := opts.Home
 	l := &layout{
-		fs:       fsys,
+		fs:       newOverlay(opts.Pending),
 		home:     home,
 		nodes:    map[string]*node{},
 		children: map[string][]string{},
@@ -608,8 +608,8 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]m
 		report:   report,
 	}
 	l.data = render.Machine(home)
-	l.data.Vars = vars
-	for _, rs := range repos {
+	l.data.Vars = opts.Vars
+	for _, rs := range opts.Repos {
 		cfg := rs.Config
 		if cfg == nil {
 			cfg = manifest.Default()
@@ -626,6 +626,9 @@ func buildLayout(repos []RepoSpec, home string, fsys *overlay, vars map[string]m
 		if err := l.addRepo(ri, root); err != nil {
 			return nil, err
 		}
+	}
+	if err := l.addConfigLinks(localLinksOwner, opts.LocalLinks); err != nil {
+		return nil, err
 	}
 	if err := l.registerConfigLinks(); err != nil {
 		return nil, err
@@ -666,11 +669,19 @@ func (l *layout) addRepo(ri int, root string) error {
 			return err
 		}
 	}
-	config, err := l.resolveConfigLinks(ri, cfg)
-	if err != nil {
+	if err := l.addConfigLinks(owner{repo: ri, name: defaultLinksOwner}, cfg.Links); err != nil {
 		return err
 	}
-	l.config = append(l.config, config...)
+	names := make([]string, 0, len(cfg.Optional))
+	for name := range cfg.Optional {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if err := l.addConfigLinks(owner{repo: ri, name: groupLinksOwner(name)}, cfg.Optional[name].Links); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -922,6 +933,9 @@ func (l *layout) selectAutomaticGroups(specs []RepoSpec, selected map[owner]bool
 // groups from --with and the profile's with list are additive either way.
 func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (map[owner]bool, error) {
 	selected := map[owner]bool{}
+	if len(cliNames) == 0 {
+		selected[localLinksOwner] = true
+	}
 	matchedNames := map[string]bool{}
 	matchedGroups := map[string]bool{}
 	var allNames, allGroups []string

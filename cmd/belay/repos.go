@@ -95,6 +95,12 @@ func repoRoot(path, home string) (string, error) {
 // repoRuns loads each repo's config, merges the local config (globally and
 // per-repo), and applies the active profile's selection.
 func repoRuns(roots []string, local *manifest.Config, profile, home string, report func(error)) ([]repoRun, error) {
+	repoLocal := local
+	if local != nil {
+		cfg := *local
+		cfg.Links = nil // Machine-wide links go to the layout, not each repo.
+		repoLocal = &cfg
+	}
 	runs := make([]repoRun, 0, len(roots))
 	for _, root := range roots {
 		cfg, err := manifest.Load(filepath.Join(root, manifest.RepoConfigRel))
@@ -105,7 +111,7 @@ func repoRuns(roots []string, local *manifest.Config, profile, home string, repo
 			report(err)
 			cfg = manifest.Default()
 		}
-		cfg.Merge(local)
+		cfg.Merge(repoLocal)
 		if local != nil {
 			cfg.Merge(local.ProjectFor(root, home))
 		}
@@ -145,13 +151,17 @@ func profileDefined(name string, local *manifest.Config, runs []repoRun) bool {
 	return false
 }
 
-// hasLinks reports whether a config carries link tables.
-func hasLinks(c *manifest.Config) bool {
+func localLinks(c *manifest.Config) map[string]string {
+	if c == nil {
+		return nil
+	}
+	return c.Links
+}
+
+// hasGroupLinks reports whether the unscoped config carries optional links.
+func hasGroupLinks(c *manifest.Config) bool {
 	if c == nil {
 		return false
-	}
-	if len(c.Links) > 0 {
-		return true
 	}
 	for _, g := range c.Optional {
 		if len(g.Links) > 0 {

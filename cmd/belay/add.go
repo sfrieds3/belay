@@ -108,8 +108,8 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err.Error())
 	}
-	if len(roots) > 1 && hasLinks(local) {
-		return fail("local [links] must be scoped per repo with [projects] when running multiple repos")
+	if len(roots) > 1 && hasGroupLinks(local) {
+		return fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
 	}
 	runs, err := repoRuns(roots, local, active, cfgHome, nil)
 	if err != nil {
@@ -155,12 +155,13 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 		return fail(err.Error())
 	}
 	p, err := plan.Build(plan.Options{
-		Repos:    specs,
-		Home:     home,
-		Packages: []string{pkg},
-		NoPrune:  true,
-		Pending:  &plan.Pending{Target: target, Source: source},
-		Vars:     vars,
+		Repos:      specs,
+		Home:       home,
+		LocalLinks: localLinks(local),
+		Packages:   []string{pkg},
+		NoPrune:    true,
+		Pending:    &plan.Pending{Target: target, Source: source},
+		Vars:       vars,
 	})
 	if err != nil {
 		return fail(err.Error())

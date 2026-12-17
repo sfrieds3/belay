@@ -41,7 +41,7 @@ func runDoctor(fs *flag.FlagSet, stdout io.Writer, out painter, fail func(string
 }
 
 func inspectDeployment(opts doctorOptions, report func(error)) {
-	roots, runs := doctorRepos(opts, report)
+	roots, runs, local := doctorRepos(opts, report)
 	vars := render.CheckVars(report, varsDirs(roots, opts.localConfig, opts.noLocal)...)
 	home := opts.home
 	if home == "" {
@@ -56,12 +56,13 @@ func inspectDeployment(opts doctorOptions, report func(error)) {
 		report(err)
 		return
 	}
-	if len(runs) > 0 {
-		reportLayout(plan.Doctor(repoSpecs(runs), home, vars, report), home, report)
+	if len(runs) > 0 || len(localLinks(local)) > 0 {
+		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars}, report)
+		reportLayout(layout, home, report)
 	}
 }
 
-func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun) {
+func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun, *manifest.Config) {
 	var local *manifest.Config
 	if !opts.noLocal {
 		var err error
@@ -79,9 +80,9 @@ func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun) {
 	if err != nil {
 		report(err)
 	}
-	if len(roots) > 1 && hasLinks(local) {
-		report(fmt.Errorf("local [links] must be scoped per repo with [projects] when running multiple repos"))
-		local = withoutGlobalLinks(local)
+	if len(roots) > 1 && hasGroupLinks(local) {
+		report(fmt.Errorf("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos"))
+		local = withoutGroupLinks(local)
 	}
 	runs, err := repoRuns(roots, local, active, cfgHome, report)
 	if err != nil {
@@ -90,12 +91,11 @@ func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun) {
 	if active != "" && !profileDefined(active, local, runs) {
 		report(fmt.Errorf("unknown profile %q", active))
 	}
-	return roots, runs
+	return roots, runs, local
 }
 
-func withoutGlobalLinks(local *manifest.Config) *manifest.Config {
+func withoutGroupLinks(local *manifest.Config) *manifest.Config {
 	cfg := *local
-	cfg.Links = nil
 	cfg.Optional = maps.Clone(local.Optional)
 	for name, group := range cfg.Optional {
 		group.Links = nil
@@ -107,7 +107,7 @@ func withoutGlobalLinks(local *manifest.Config) *manifest.Config {
 func reportLayout(layout *plan.Report, home string, report func(error)) {
 	badLink := map[string]bool{}
 	for _, link := range layout.Links {
-		if link.Dangling || link.Repo == "" {
+		if link.Dangling || !link.Managed() {
 			report(fmt.Errorf("%s", formatObservedLink(link, home, painter{})))
 			badLink[link.Target] = true
 		}

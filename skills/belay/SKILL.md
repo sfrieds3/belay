@@ -18,7 +18,7 @@ depth (`pkg/dot-config/nvim/init.lua` -> `~/.config/nvim/init.lua`).
   walking up, else the local config's `repo` key, else the git root, else cwd.
 
 Never invent a second config format. Repo settings go under `.belay/`, machine
-settings in the local config.
+settings in the local config. Top-level local `[links]` are machine-wide and are not merged into each repo.
 
 ## Inspect before changing
 
@@ -77,15 +77,21 @@ repos = ["~/dotfiles", "~/code/work-dotfiles"]
 
 `belay --profile other` overrides the active profile.
 
-**Override one machine:** scope local settings to a repo path. Project entries are
-merged last and win on the same target.
+**Add a machine-wide link:** put it in the top-level `[links]` table in the local config. It is planned once regardless of repo selection and deployed when no positional package or group names are given. Use an absolute or `~/...` source, which may be outside all repos. A machine-wide link cannot claim a target also declared by a repo.
+
+```toml
+[links]
+"~/.local/bin/demo" = "~/code/demo/bin/demo"
+```
+
+**Override a repo on one machine:** scope local settings to a repo path. Project entries are merged last and can replace a link declared by that repo.
 
 ```toml
 [projects."~/dotfiles"]
 shared = ["ssh"]
 
 [projects."~/dotfiles".links]
-"~/.local/bin/tdo" = "~/code/tdo/src/bin.mjs"
+"~/.config/demo.conf" = "extras/demo.conf"
 ```
 
 Links into external checkouts differ per machine; a missing source is skipped
@@ -119,7 +125,6 @@ pull in many existing files at once.
 - Show the `-n` plan before writing to a user's home or editing their config.
 - A real file or foreign symlink at a target is a conflict: belay will not
   touch it. Ask the user to move it aside.
-- Unscoped local `[links]` are refused with multiple repos; move them under
-  `[projects."PATH"]`.
+- Local `[optional.NAME.links]` still need a `[projects."PATH"]` scope with multiple repos. Top-level local `[links]` do not.
 - Completion: `belay completion zsh|bash|fish` (zsh autoloads `_belay` from
   `fpath`).
