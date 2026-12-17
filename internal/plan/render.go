@@ -172,7 +172,7 @@ type Template struct {
 // stay out of the way of an unrelated `belay render`. A nil keep takes all.
 // It builds the layout like Build but plans no links and writes nothing.
 func Templates(opts Options, keep func(Template) bool) (map[string]Template, error) {
-	p, err := newPlanner(opts)
+	p, err := newPlanner(opts, false)
 	if err != nil {
 		return nil, err
 	}

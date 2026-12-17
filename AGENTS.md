@@ -29,6 +29,9 @@ them, and `cmd/belay` is the CLI.
   `<package>/.belay/generated/`, which belay owns and rewrites. Only apply
   writes there; `-n`, `status`, and `render` must not.
 - A target has one owner. Duplicate targets are errors that name both owners.
+  Leaf targets (files and config links) in different optional groups may
+  overlap; the conflict is checked against the selection, so selecting two
+  claimants is still a duplicate-target error.
 - Pruning only removes our links that the full plan would not place, so a
   single-repo run never prunes another repo's links.
 

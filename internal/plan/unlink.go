@@ -24,7 +24,7 @@ func Unlink(opts Options) (*Plan, error) {
 		opts.Repos[i].With = nil
 		opts.Repos[i].Packages = nil
 	}
-	p, err := newPlanner(opts)
+	p, err := newPlanner(opts, true)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func Unlink(opts Options) (*Plan, error) {
 			dirs: directoryScan{home: p.home, checked: map[string]bool{}},
 		},
 		removed:  map[string]bool{},
-		required: p.l.requiredDirs(p.selected),
+		required: p.l.requiredDirs(p.planned, p.selected),
 	}
 	if err := s.scan(); err != nil {
 		return nil, err
@@ -121,7 +121,7 @@ func (s *unlinkScan) observe(target string, mode os.FileMode) error {
 		if s.selectsLink(target, dest, link) {
 			s.actions = append(s.actions, Action{Type: UnlinkLink, Target: target, Source: dest, Home: s.home})
 			s.removed[target] = true
-		} else if expected && dest != link.source {
+		} else if _, other := s.l.claimant(s.planned, target, dest); expected && !other {
 			s.conflict(target, "symlink does not belong to the selected packages or groups")
 		}
 	case !mode.IsDir() && expected:
@@ -137,7 +137,8 @@ func (s *unlinkScan) selectsLink(target, dest string, link linkEntry) bool {
 	// Explicit links are never attributed to packages merely because their
 	// source is inside a package. A named group owns its exact config links.
 	if link.config {
-		return s.selected[link.pkg] && link.source == dest
+		c, ok := s.l.claimant(s.planned, target, dest)
+		return ok && s.selected[c.pkg]
 	}
 	o, ok := s.inventory.linkOwner(target, dest)
 	return ok && s.selected[o]
