@@ -1560,3 +1560,80 @@ func TestPendingPlansBeforeMove(t *testing.T) {
 		t.Fatal("planning created the package")
 	}
 }
+
+func TestOptionalGroupsMayOverlap(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "mac", "tool-mac", "dot-config", "tool", "conf"), "mac")
+	write(t, filepath.Join(repo, "linux", "tool-linux", "dot-config", "tool", "conf"), "linux")
+	write(t, filepath.Join(repo, "mac.conf"), "mac")
+	write(t, filepath.Join(repo, "linux.conf"), "linux")
+	cfg := "[optional.mac]\n[optional.mac.links]\n\"~/.tool.conf\" = \"mac.conf\"\n" +
+		"[optional.linux]\n[optional.linux.links]\n\"~/.tool.conf\" = \"linux.conf\"\n"
+
+	// Neither group selected: nothing deploys and nothing collides.
+	want(t, names(build(t, repo, home, cfg), home), nil)
+
+	run(t, build(t, repo, home, cfg, func(o *buildOpts) { o.With = []string{"linux"} }), repo)
+	if got := resolved(t, filepath.Join(home, ".config", "tool", "conf")); got != resolved(t, filepath.Join(repo, "linux", "tool-linux", "dot-config", "tool", "conf")) {
+		t.Fatalf("conf resolves to %s, want the linux package", got)
+	}
+	if got := resolved(t, filepath.Join(home, ".tool.conf")); got != resolved(t, filepath.Join(repo, "linux.conf")) {
+		t.Fatalf(".tool.conf resolves to %s, want linux.conf", got)
+	}
+	p := build(t, repo, home, cfg, func(o *buildOpts) { o.With = []string{"linux"} })
+	if p.HasChanges() || p.HasConflicts() {
+		t.Fatalf("second run is not a no-op: %v", names(p, home))
+	}
+
+	// Switching groups relinks the contested targets.
+	p = build(t, repo, home, cfg, func(o *buildOpts) { o.With = []string{"mac"} })
+	want(t, names(p, home), []string{"relink ~/.config/tool/conf", "relink ~/.tool.conf"})
+
+	// Selecting both is a duplicate target naming both owners.
+	parsed, err := manifest.Parse(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = buildPlan(repo, home, parsed, func(s *plan.RepoSpec) { s.With = []string{"all"} })
+	if err == nil || !strings.Contains(err.Error(), "duplicate target") {
+		t.Fatalf("expected a duplicate target error, got %v", err)
+	}
+}
+
+func TestOptionalGroupOverlapStillRejectsDefaultOwner(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "base", "dot-tool.conf"), "base")
+	write(t, filepath.Join(repo, "work", "tool", "dot-tool.conf"), "work")
+	cfg, err := manifest.Parse("[optional.work]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := buildPlan(repo, home, cfg); err == nil || !strings.Contains(err.Error(), "duplicate target") {
+		t.Fatalf("expected a duplicate target error, got %v", err)
+	}
+}
+
+func TestOptionalGroupOverlapUnlink(t *testing.T) {
+	repo, home := setup(t)
+	write(t, filepath.Join(repo, "a.conf"), "a")
+	write(t, filepath.Join(repo, "b.conf"), "b")
+	cfg := "[optional.a.links]\n\"~/.tool.conf\" = \"a.conf\"\n[optional.b.links]\n\"~/.tool.conf\" = \"b.conf\"\n"
+	run(t, build(t, repo, home, cfg, func(o *buildOpts) { o.With = []string{"b"} }), repo)
+
+	parsed, err := manifest.Parse(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := plan.Options{Repos: []plan.RepoSpec{{Root: repo, Config: parsed}}, Home: home}
+	opts.Packages = []string{"a"}
+	p, err := plan.Unlink(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, names(p, home), nil)
+	opts.Packages = []string{"b"}
+	if p, err = plan.Unlink(opts); err != nil {
+		t.Fatal(err)
+	}
+	want(t, names(p, home), []string{"unlink ~/.tool.conf"})
+}

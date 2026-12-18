@@ -29,7 +29,11 @@ func Doctor(repos []RepoSpec, home string, vars map[string]map[string]any, repor
 	for _, cl := range l.config {
 		selected[cl.owner] = true
 	}
-	p := plannerFor(l, selected, Options{})
+	p, err := plannerFor(l, selected, Options{}, true)
+	if err != nil {
+		report(err)
+		return &Report{}
+	}
 	actions, err := p.placementActions()
 	l.stop(err)
 	links, err := l.inventory()
