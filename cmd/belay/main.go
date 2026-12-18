@@ -239,8 +239,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	if len(roots) > 1 && hasLinks(local) {
-		fail("local [links] must be scoped per repo with [projects] when running multiple repos")
+	if len(roots) > 1 && hasGroupLinks(local) {
+		fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
 		return 2
 	}
 	runs, err := repoRuns(roots, local, active, cfgHome, nil)
@@ -285,7 +285,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// Their arguments name targets or packages to print, not a selection.
 		positional = nil
 	}
-	opts := plan.Options{Repos: repoSpecs(runs), Home: home, With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Vars: vars}
+	opts := plan.Options{
+		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars,
+		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt,
+	}
 	build := plan.Build
 	switch command {
 	case "diff":

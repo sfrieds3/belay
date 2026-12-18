@@ -76,9 +76,13 @@ func TestDoctorNoForeignHidesOnlyForeignLinks(t *testing.T) {
 	repo, home := setupCLI(t)
 	write(t, filepath.Join(home, ".config/nvim/keep"), "keep")
 	foreign := t.TempDir()
+	localConfig(t, `[links]
+"~/.config/missing-local" = "~/gone"
+`)
 	for path, dest := range map[string]string{
 		filepath.Join(home, ".config/foreign"):         foreign,
 		filepath.Join(home, ".config/missing-foreign"): filepath.Join(t.TempDir(), "gone"),
+		filepath.Join(home, ".config/missing-local"):   filepath.Join(home, "gone"),
 		filepath.Join(home, ".gone"):                   filepath.Join(repo, "git/gone"),
 	} {
 		if err := os.Symlink(dest, path); err != nil {
@@ -105,7 +109,7 @@ func TestDoctorNoForeignHidesOnlyForeignLinks(t *testing.T) {
 			t.Errorf("doctor --no-foreign still reported %q:\n%s", part, errs)
 		}
 	}
-	for _, part := range []string{"dangling managed", "conflict: ! ~/.config/nvim"} {
+	for _, part := range []string{"dangling managed " + repo, "dangling managed local [links]: ~/.config/missing-local", "conflict: ! ~/.config/nvim"} {
 		if !strings.Contains(errs, part) {
 			t.Errorf("doctor --no-foreign dropped %q:\n%s", part, errs)
 		}

@@ -82,6 +82,9 @@ type Options struct {
 	// them, so they must share one home.
 	Repos []RepoSpec
 	Home  string
+	// LocalLinks are machine-wide target -> source placements, independent of
+	// repo roots. Both sides must be absolute or relative to home via ~/.
+	LocalLinks map[string]string
 	// With and Packages are command-line selections applied to every repo.
 	// Packages overrides any per-repo profile packages.
 	With     []string
@@ -199,7 +202,8 @@ func newPlanner(opts Options, lenient bool) (*planner, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := buildLayout(repos, home, newOverlay(opts.Pending), opts.Vars, nil)
+	opts.Repos, opts.Home = repos, home
+	l, err := buildLayout(opts, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -421,9 +425,9 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
 }
 
-// configLinkAction plans one explicit config link. Unlike a package link, a
-// foreign symlink at the target is relinked: the config is the source of truth.
-// A real file or directory is still a conflict.
+// configLinkAction plans one explicit config link. Repo-scoped entries may
+// relink foreign symlinks as an explicit override; machine-wide entries do
+// not take over foreign symlinks or adopt real files into external sources.
 func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	target, source := link.target, link.source
 	sourceInfo, err := p.l.fs.lstat(source)
@@ -443,6 +447,7 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 		}
 		return nil, err
 	}
+	local := link.pkg == localLinksOwner
 	if info.Mode()&os.ModeSymlink != 0 {
 		resolved, err := resolveLink(target)
 		if err != nil {
@@ -451,15 +456,18 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 		if filepath.Clean(resolved) == filepath.Clean(source) {
 			return nil, nil
 		}
+		if local && !p.owns(resolved) {
+			return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + resolved}, nil
+		}
 		return &Action{Type: Relink, Target: target, Source: source}, nil
 	}
 	if info.IsDir() {
-		if p.adopt && sourceInfo.IsDir() {
+		if !local && p.adopt && sourceInfo.IsDir() {
 			return &Action{Type: Adopt, Target: target, Source: source, Detail: "merge target contents into source"}, nil
 		}
 		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
 	}
-	if p.adopt && !sourceInfo.IsDir() {
+	if !local && p.adopt && !sourceInfo.IsDir() {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
 	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil

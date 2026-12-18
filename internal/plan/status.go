@@ -8,13 +8,17 @@ import (
 	"syscall"
 )
 
-// ObservedLink describes a deployed symlink. Repo is empty for foreign links.
-// Package is empty when a repo-owned link cannot be attributed to a known package.
+// ObservedLink describes a deployed symlink. Repo is empty for machine-wide
+// local or foreign links. Package is empty when a repo-owned link cannot be
+// attributed to a known package.
 type ObservedLink struct {
 	Target, Destination string
 	Repo, Package       string
-	Dangling            bool
+	Local, Dangling     bool
 }
+
+// Managed reports whether the link belongs to a repo or local [links].
+func (l ObservedLink) Managed() bool { return l.Local || l.Repo != "" }
 
 // Report compares the selected deployment with the current link inventory.
 type Report struct {
@@ -161,7 +165,11 @@ func (s *linkInventory) add(target string, includeForeign bool) error {
 	}
 	link := ObservedLink{Target: target, Destination: dest}
 	if o, ok := s.linkOwner(target, dest); ok {
-		link.Repo, link.Package = s.l.repos[o.repo], o.name
+		if o == localLinksOwner {
+			link.Local = true
+		} else {
+			link.Repo, link.Package = s.l.repos[o.repo], o.name
+		}
 	} else if !includeForeign {
 		return nil
 	}

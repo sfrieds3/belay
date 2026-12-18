@@ -13,8 +13,8 @@ import (
 // Doctor inspects every package and group in the given repos, regardless of
 // selection. Roots and home must be absolute, as resolved by the CLI. It
 // reports problems, not pending changes, and never applies the plan.
-func Doctor(repos []RepoSpec, home string, vars map[string]map[string]any, report func(error)) *Report {
-	l, err := buildLayout(repos, home, nil, vars, report)
+func Doctor(opts Options, report func(error)) *Report {
+	l, err := buildLayout(opts, report)
 	if err != nil {
 		report(err)
 		return &Report{}
