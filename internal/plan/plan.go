@@ -554,7 +554,8 @@ func (p *planner) prune(failed map[string]bool) ([]Action, error) {
 			if p.skipPrune[path] || underAny(path, p.replacing) || underAny(path, p.adopting) {
 				continue
 			}
-			if _, planned := p.planned[path]; planned {
+			// Preserve folded links until a run can migrate them to real directories.
+			if _, planned := p.planned[path]; planned || p.l.real[path] {
 				continue
 			}
 			resolved, err := resolveLink(path)
