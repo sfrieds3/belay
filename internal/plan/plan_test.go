@@ -794,11 +794,20 @@ func TestMigrationFoldedToReal(t *testing.T) {
 	repo, home := setup(t)
 	write(t, filepath.Join(repo, "nvim", "dot-config", "nvim", "init.lua"), "vim")
 	write(t, filepath.Join(repo, "git", "dot-config", "git", "config"), "git")
+	write(t, filepath.Join(repo, "shell", "dot-shellrc"), "shell")
 	// Old layout: ~/.config was one link to the nvim package.
-	mkdir(t, home)
-	symlink(t, filepath.Join(repo, "nvim", "dot-config"), filepath.Join(home, ".config"))
+	source := filepath.Join(repo, "nvim", "dot-config")
+	target := filepath.Join(home, ".config")
+	symlink(t, source, target)
 
-	p := build(t, repo, home, "")
+	// Neither .config contributor is selected, so leave the old link working.
+	p := build(t, repo, home, "", func(o *buildOpts) { o.Packages = []string{"shell"} })
+	run(t, p, repo)
+	if got, want := resolved(t, target), resolved(t, source); got != want {
+		t.Fatalf("subset run changed folded link: resolves to %s, want %s", got, want)
+	}
+
+	p = build(t, repo, home, "")
 	if !slices.Contains(names(p, home), "migrate ~/.config") {
 		t.Fatalf("expected a migration, got %v", names(p, home))
 	}
