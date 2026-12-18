@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/sfrieds3/belay/compare/v0.11.0...v0.12.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** allow optional groups to overlap default targets ([#67](https://github.com/sfrieds3/belay/issues/67)) ([7ce270e](https://github.com/sfrieds3/belay/commit/7ce270ede5ecf6e2ca5ed19cbcade9e7aad7414c))
+
 ## [0.11.0](https://github.com/sfrieds3/belay/compare/v0.10.0...v0.11.0) (2026-12-18)
 
 
