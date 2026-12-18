@@ -48,7 +48,7 @@ func TestDoctorCollectsIndependentProblems(t *testing.T) {
 	}
 	for _, part := range []string{
 		invalidLocal, filepath.Join(brokenRepo, ".belay/config.toml"),
-		"duplicate target ~/.dupe-a", "duplicate target ~/.dupe-b", "from git in ", " and mine in ",
+		"duplicate target ~/.dupe-a", "from git in ", " and nvim in ",
 		"foreign: ~/.config/git", "dangling managed " + repo + " [git]: ~/.gone", "dangling foreign: ~/.config/broken",
 		"conflict: ! ~/.config/nvim", "dot-wrong.tmpl", "dot-disabled.tmpl", "dot-other.tmpl",
 		"first.toml", "second.toml", "machine.toml", "stale generated directory", "retired/.belay/generated", "removed/group/demo/.belay/generated",
@@ -56,6 +56,9 @@ func TestDoctorCollectsIndependentProblems(t *testing.T) {
 		if !strings.Contains(errs, part) {
 			t.Errorf("doctor didn't report %q:\n%s", part, errs)
 		}
+	}
+	if strings.Contains(errs, "duplicate target ~/.dupe-b") {
+		t.Errorf("doctor reported a permitted optional overlap: %s", errs)
 	}
 	if strings.Contains(errs, ".unrelated") {
 		t.Errorf("doctor reported an unrelated top-level link: %s", errs)
@@ -147,10 +150,10 @@ func TestDoctorContinuesPastUnavailableRepo(t *testing.T) {
 	write(t, filepath.Join(repo, ".belay/config.toml"), `
 [links]
 "~/.duplicate" = "source-a"
+"~/./.duplicate" = "source-b"
 "~/.absent" = "missing-source"
 
-[optional.work.links]
-"~/.duplicate" = "source-b"
+[optional.work]
 `)
 	write(t, filepath.Join(repo, "source-a"), "value")
 	code, _, errs := exec(t, "doctor", "-C", missing, "-C", repo, "--home", home)
