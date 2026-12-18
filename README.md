@@ -97,7 +97,7 @@ Use `when = { os = "darwin" }` for an optional group that should deploy automati
 
 Unknown keys are errors. A `shared` entry must match a package or planned target directory, except that `-C` ignores unmatched top-level `shared` entries from the local config. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
 
-A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `include` lists concatenate per package, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection). For example:
+A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `include` lists concatenate per package, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection), and `[hooks.NAME]` merges per package by appending commands. For example:
 
 ```toml
 repos = ["~/dotfiles", "~/code/work-dotfiles"]  # repos to run by default
@@ -245,6 +245,22 @@ email = "demo@example.com"
 `belay render TARGET|PACKAGE` prints what would deploy, writing nothing: a target path (`~/.gitconfig`) or a package name (every template it deploys), with `--diff` to compare against the generated file. `belay vars` lists the merged sets with values redacted; `--show` reveals them and `--json` prints either.
 
 `belay diff` is read-only like `render --diff`, but covers the whole plan: for relink, replace, adopt, backup, and render actions it compares the current target with what the action would put there and prints a unified diff for every file whose content differs. Use it to review content changes before applying. Actions whose old and new contents match still get a header, and conflicts are reported as usual.
+
+## Hooks
+
+Optional per-package commands run after links are applied:
+
+```toml
+[hooks.bat]
+post = ["bat cache --build"]              # only when bat's links changed
+always = ["tmux source-file ~/.tmux.conf"] # after every apply that selects it
+```
+
+Hooks live in the repo config or the local config, keyed by package name. Each command runs through `sh -c` in the repo root with `BELAY_REPO`, `BELAY_PACKAGE`, and `BELAY_HOME` set.
+
+`post` commands run when the apply changed something the package owns: a link created, relinked, replaced, or adopted, a rendered template rewritten, and so on. Editing a file inside a linked package does not count, because the symlink itself does not change; use `always` for work that should happen on every apply. `always` commands run for every selected package even when nothing changed.
+
+Hooks run after the plan is applied, once per selected package in repo and package-name order, with `post` before `always`. They never run for `--check`, `status`, `diff`, `render`, `doctor`, or `unlink`. A failing hook is reported like an apply error: the remaining hooks still run, applied links stay in place, and the command exits 2. Hook output goes to stdout, or to stderr with `--json` so the report stays valid.
 
 ## Usage
 

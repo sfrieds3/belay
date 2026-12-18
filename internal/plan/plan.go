@@ -73,6 +73,10 @@ type Action struct {
 	// Files is a Render action's desired directory content, keyed by path
 	// relative to Target. It is never serialized.
 	Files map[string]RenderFile
+	// Package is the package whose deployment this action changes, if any.
+	Package string
+	// Repo indexes Package within the run's repo list.
+	Repo int
 }
 
 // Changed reports whether applying the action modifies the filesystem.
@@ -138,6 +142,8 @@ type Plan struct {
 	// Track lists generated directories that are up to date but lack digest
 	// records. Applying them changes no content, so they are not Actions.
 	Track []Action
+	// Selected is the package set this plan deploys, sorted by repo and name.
+	Selected []Package
 }
 
 // HasConflicts reports whether any action is a conflict.
@@ -197,7 +203,7 @@ func Build(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership, selection: p.selectionPolicy, Track: p.track}, nil
+	return &Plan{Actions: actions, Packages: p.l.pkgs, Selected: p.selectedPackages(), ownership: p.l.ownership, selection: p.selectionPolicy, Track: p.track}, nil
 }
 
 func deployment(opts Options) (*planner, []Action, error) {
@@ -300,6 +306,23 @@ type planner struct {
 	pending   *Pending
 	skipPrune map[string]bool
 	track     []Action
+}
+
+// selectedPackages returns the packages the current selection deploys.
+func (p *planner) selectedPackages() []Package {
+	out := make([]Package, 0, len(p.selected))
+	for _, pkg := range p.l.pkgs {
+		if p.selected[owner{repo: pkg.Repo, name: pkg.Name}] {
+			out = append(out, pkg)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Repo != out[j].Repo {
+			return out[i].Repo < out[j].Repo
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 func (p *planner) actions() ([]Action, error) {
@@ -458,6 +481,17 @@ func (p *planner) migrationAction(target, dest string) Action {
 }
 
 func (p *planner) linkAction(link linkEntry) (*Action, error) {
+	a, err := p.linkActionFor(link)
+	if err != nil || a == nil {
+		return a, err
+	}
+	if !link.config {
+		a.Package, a.Repo = link.pkg.name, link.pkg.repo
+	}
+	return a, nil
+}
+
+func (p *planner) linkActionFor(link linkEntry) (*Action, error) {
 	if link.config {
 		return p.configLinkAction(link)
 	}

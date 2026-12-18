@@ -129,7 +129,14 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action
 	if missing {
 		detail += " (+ignore rule)"
 	}
-	return []Action{{Type: Render, Target: genDir, Source: pkgDir, Detail: detail, Files: files}}, nil
+	action := Action{Type: Render, Target: genDir, Source: pkgDir, Detail: detail, Files: files}
+	for _, pkg := range p.l.pkgs {
+		if pkg.Dir == pkgDir {
+			action.Package, action.Repo = pkg.Name, pkg.Repo
+			break
+		}
+	}
+	return []Action{action}, nil
 }
 
 // skipFor returns the skip patterns of the repo that holds pkgDir.

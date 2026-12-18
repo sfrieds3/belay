@@ -30,7 +30,7 @@ type jsonReport struct {
 	Errors  []string     `json:"errors"`
 }
 
-func deployJSON(stdout io.Writer, fail func(string), roots []string, p *plan.Plan, check bool) int {
+func deployJSON(stdout, stderr io.Writer, fail func(string), runs []repoRun, home string, roots []string, p *plan.Plan, check bool) int {
 	report := jsonReport{
 		Mode:    "check",
 		Actions: make([]jsonAction, 0, len(p.Actions)),
@@ -49,6 +49,8 @@ func deployJSON(stdout io.Writer, fail func(string), roots []string, p *plan.Pla
 		report.Mode = "apply"
 		res := apply.Run(p, roots)
 		res.Errors = append(res.Errors, apply.Track(p.Track)...)
+		// Hook output goes to stderr so it cannot corrupt the JSON report.
+		res.Errors = append(res.Errors, runHooks(stderr, stderr, runs, p, home)...)
 		report.Summary.Applied = res.Applied
 		report.Summary.Errors = len(res.Errors)
 		for _, err := range res.Errors {

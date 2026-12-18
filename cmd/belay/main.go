@@ -319,12 +319,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if jsonOutput {
-		return deployJSON(stdout, fail, roots, p, check)
+		return deployJSON(stdout, stderr, fail, runs, home, roots, p, check)
 	}
-	return deploy(stdout, stderr, out, errs, home, roots, p, check, quiet)
+	return deploy(stdout, stderr, out, errs, runs, home, roots, p, check, quiet)
 }
 
-func deploy(stdout, stderr io.Writer, out, errs painter, home string, roots []string, p *plan.Plan, check, quiet bool) int {
+func deploy(stdout, stderr io.Writer, out, errs painter, runs []repoRun, home string, roots []string, p *plan.Plan, check, quiet bool) int {
 	for _, a := range p.Actions {
 		fmt.Fprintln(stdout, formatAction(a, home, out))
 	}
@@ -351,6 +351,7 @@ func deploy(stdout, stderr io.Writer, out, errs painter, home string, roots []st
 
 	res := apply.Run(p, roots)
 	res.Errors = append(res.Errors, apply.Track(p.Track)...)
+	res.Errors = append(res.Errors, runHooks(stdout, stderr, runs, p, home)...)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}

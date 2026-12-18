@@ -88,6 +88,13 @@ type Profile struct {
 	Packages []string `toml:"packages"`
 }
 
+// Hook holds the commands run after a package deploys. Post runs only when
+// the package's links changed; Always runs on every apply that selects it.
+type Hook struct {
+	Post   []string `toml:"post"`
+	Always []string `toml:"always"`
+}
+
 // Config is .belay/config.toml or the local config, after merging.
 type Config struct {
 	// Shared lists packages (all their directories become real) or "~/path"
@@ -106,6 +113,8 @@ type Config struct {
 	Links map[string]string `toml:"links"`
 	// Profiles are named selections.
 	Profiles map[string]Profile `toml:"profiles"`
+	// Hooks are per-package commands run after deploying.
+	Hooks map[string]Hook `toml:"hooks"`
 
 	// Repo is a local-only repo root used when no .belay/config.toml is found
 	// by walking up from the current directory. It is superseded by Repos.
@@ -223,6 +232,9 @@ func (c *Config) validate(source string, local bool) error {
 	if err := validateProfiles(source, c.Profiles, local); err != nil {
 		return err
 	}
+	if err := validateHooks(source, c.Hooks); err != nil {
+		return err
+	}
 	for key, p := range c.Projects {
 		if key == "" {
 			return fmt.Errorf("%s: empty projects key", source)
@@ -231,7 +243,7 @@ func (c *Config) validate(source string, local bool) error {
 			continue
 		}
 		if p.Repo != "" || len(p.Repos) > 0 || p.Profile != "" || len(p.Projects) > 0 || len(p.Profiles) > 0 {
-			return fmt.Errorf("%s: projects[%q] may only set shared, skip, include, optional, links", source, key)
+			return fmt.Errorf("%s: projects[%q] may only set shared, skip, include, optional, links, hooks", source, key)
 		}
 		if err := p.validate(fmt.Sprintf("%s: projects[%q]", source, key), true); err != nil {
 			return err
@@ -285,6 +297,27 @@ func checkInclude(include map[string][]string) error {
 				return fmt.Errorf("include %q: entry %q: hidden names are not allowed; dot-* entries already deploy", pkg, name)
 			case strings.Contains(name, "##") || strings.HasSuffix(name, ".tmpl"):
 				return fmt.Errorf("include %q: entry %q: name what it deploys as, without ## or .tmpl", pkg, name)
+			}
+		}
+	}
+	return nil
+}
+
+// validateHooks checks per-package hook names and commands.
+func validateHooks(source string, hooks map[string]Hook) error {
+	names := make([]string, 0, len(hooks))
+	for name := range hooks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+			return fmt.Errorf("%s: invalid hook package %q", source, name)
+		}
+		h := hooks[name]
+		for _, command := range append(append([]string{}, h.Post...), h.Always...) {
+			if strings.TrimSpace(command) == "" {
+				return fmt.Errorf("%s: hook %q: empty command", source, name)
 			}
 		}
 	}
@@ -359,6 +392,15 @@ func (c *Config) Merge(local *Config) {
 			c.Include = map[string][]string{}
 		}
 		c.Include[pkg] = append(c.Include[pkg], names...)
+	}
+	for name, hook := range local.Hooks {
+		cur := c.Hooks[name]
+		cur.Post = append(cur.Post, hook.Post...)
+		cur.Always = append(cur.Always, hook.Always...)
+		if c.Hooks == nil {
+			c.Hooks = map[string]Hook{}
+		}
+		c.Hooks[name] = cur
 	}
 	for name, g := range local.Optional {
 		cur := c.Optional[name]
