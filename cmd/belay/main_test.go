@@ -261,7 +261,7 @@ func TestAutomaticOptionalGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(repo, "personal", "mine", "dot-fold", "personal"), "personal")
-	write(t, filepath.Join(repo, "work", "mine2", "dot-fold", "work"), "work")
+	write(t, filepath.Join(repo, "nvim", "dot-fold", "editor"), "editor")
 	write(t, filepath.Join(repo, "extras", "config"), "config")
 	write(t, filepath.Join(repo, ".belay", "config.toml"), fmt.Sprintf(`
 [optional.personal]
@@ -273,24 +273,32 @@ when = { os = %q, hostname = %q }
 [optional.work]
 when = { os = %q, hostname = %q }
 
+[optional.nvim]
+when = { hostname = %q }
+[optional.nvim.links]
+"~/.editor.conf" = "extras/config"
+[optional.git]
+when = { os = %q }
+
 [profiles.subset]
 packages = ["nvim"]
 
 [profiles.additive]
 with = ["work"]
-`, runtime.GOOS, host, runtime.GOOS, host+"-other"))
+`, runtime.GOOS, host, runtime.GOOS, host+"-other", host+"-other", runtime.GOOS))
 
 	for _, tt := range []struct {
-		name       string
-		args       []string
-		mine, work bool
+		name                  string
+		args                  []string
+		mine, work, nvim, git bool
 	}{
-		{name: "default", mine: true},
-		{name: "positional subset", args: []string{"nvim"}},
-		{name: "profile subset", args: []string{"-p", "subset"}},
-		{name: "profile with", args: []string{"-p", "additive"}, mine: true, work: true},
+		{name: "default", mine: true, git: true},
+		{name: "positional subset", args: []string{"nvim"}, nvim: true},
+		{name: "profile subset", args: []string{"-p", "subset"}, nvim: true},
+		{name: "profile with", args: []string{"-p", "additive"}, mine: true, work: true, git: true},
 		{name: "explicit nonmatching group", args: []string{"work"}, work: true},
-		{name: "force all", args: []string{"-w", "all", "nvim"}, mine: true, work: true},
+		{name: "add nonmatching package", args: []string{"-w", "nvim"}, mine: true, nvim: true, git: true},
+		{name: "force all", args: []string{"-w", "all", "nvim"}, mine: true, work: true, nvim: true, git: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append([]string{"-C", repo, "--home", home, "-n"}, tt.args...)...)
@@ -300,8 +308,11 @@ with = ["work"]
 			for target, want := range map[string]bool{
 				"~/.config/mine":   tt.mine,
 				"~/.extra.conf":    tt.mine,
-				"~/.fold/personal": tt.mine, // the nonmatching group still prevents folding ~/.fold
-				"~/.fold/work":     tt.work,
+				"~/.fold/personal": tt.mine, // the nonmatching package still prevents folding ~/.fold
+				"~/.fold/editor":   tt.nvim,
+				"~/.config/mine2":  tt.work,
+				"~/.config/git":    tt.git,
+				"~/.editor.conf":   tt.nvim,
 			} {
 				if got := strings.Contains(out, "+ "+target+"\n"); got != want {
 					t.Errorf("planned create for %s = %t, want %t; output: %q", target, got, want, out)

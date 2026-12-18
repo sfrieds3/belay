@@ -106,7 +106,7 @@ later repos win over earlier ones). `skip = ["*.tmpl"]` opts a repo out.
 `belay render TARGET|PACKAGE [--diff]` prints without writing; `belay vars
 [--show]` lists the merged sets.
 
-**Optional groups:** `[optional.NAME]` (with `dir = "..."` when the directory differs) holds packages one level down. Use `when = { os = "darwin" }` or `when = { hostname = "box" }` to include the group by default on matching machines. If both keys are present, both must match exactly. Positional names and profile `packages` replace the default selection; `-w NAME`, `--with all`, naming the group/package, and profile `with` still work regardless of `when`. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
+**Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. For example, put `[optional.nvim]` and `when = { os = "darwin" }` in the repo config to select the existing `nvim/` package by default on macOS. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` or `when = { hostname = "box" }` to include the group by default on matching machines. If both keys are present, both must match exactly. Positional names and profile `packages` replace the default selection; `-w NAME`, `--with all`, naming the group/package, and profile `with` still work regardless of `when`. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 
 **Explicit links:** `[links]` (target -> source) places a single link, whole dir
 or file, at an exact path. The parent is created real, so it is never buried in a

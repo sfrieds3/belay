@@ -148,7 +148,7 @@ func Names(repo string, cfg *manifest.Config) ([]string, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	return names, nil
+	return slices.Compact(names), nil
 }
 
 // Discover returns the repo's packages, sorted by name.
