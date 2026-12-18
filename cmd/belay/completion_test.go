@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,7 @@ func TestNames(t *testing.T) {
 
 func TestNamesWithoutHome(t *testing.T) {
 	repo, _ := setupCLI(t)
+	write(t, filepath.Join(repo, ".belay", "config.toml"), "[optional.personal]\n[optional.work]\n[optional.nvim]\n")
 	t.Setenv("HOME", "")
 
 	for _, command := range [][]string{nil, {"unlink"}} {

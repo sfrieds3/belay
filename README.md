@@ -31,7 +31,7 @@ example/
 
 A `##` selector picks one variant per machine, and the selector is stripped before the name deploys: `dot-gitconfig##os.darwin` is `~/.gitconfig` on macOS, `dot-gitconfig##host.box` is `~/.gitconfig` where the hostname is `box`, and a plain `dot-gitconfig` is the fallback. Host beats OS beats the plain name; a name whose variants all fail to match deploys nothing. `os.NAME` matches `runtime.GOOS` (`darwin`, `linux`, ...) and `host.NAME` matches `os.Hostname()` exactly, so both are case-sensitive. Any other selector is an error, and a name with no selector is unaffected.
 
-Optional groups hold packages one level down inside a group directory declared in the config (`[optional.NAME]`, directory `NAME` by default). Their packages behave exactly like the others and count when deciding which directories are shared, but they only deploy when selected explicitly or when a `when` condition adds them to the default selection.
+An optional group (`[optional.NAME]`) can hold packages one level down or select a single top-level package. Optional packages count when deciding which directories are shared, but only deploy when selected explicitly or when a `when` condition adds them to the default selection.
 
 Package names cannot be `links` or start with `optional.`; those names are reserved for config links. An optional group cannot be named `all`, which selects every group in `--with all`.
 
@@ -67,13 +67,15 @@ dir = "personal"       # repo-relative, default the group name
 [optional.work.links]  # deployed with the group
 "~/.work.conf" = "work.conf"
 
-[optional.mac]
+[optional.nvim]        # make the existing top-level nvim/ package optional
 when = { os = "darwin" }
 
 [profiles.work]        # named selection, applied when the profile is active
 with = ["work"]        # optional groups to deploy
 packages = ["nvim"]    # replaces the default selection; with still adds groups
 ```
+
+To make an existing top-level package optional, name it in `[optional.NAME]` and omit `dir`. For example, `[optional.nvim]` above uses `nvim/dot-config/` in place; no files need to move. If the directory contains nested packages, it remains a group of those packages. Set `dir` explicitly (even to `"nvim"`) to always treat the directory as a group container.
 
 An optional group's `when` table can specify `os` (Go's `GOOS`, e.g. `darwin` or `linux`), `hostname` (as reported by `hostname`), or both. Values match exactly and, when both are set, both must match. A matching group joins the default selection; positional names or a profile's `packages` replace that selection. You can still deploy any group by name, with `-w GROUP` or `--with all`, or through a profile's `with`, regardless of its condition. Nonmatching groups still count for folding, and a change in matching does not prune their existing links.
 

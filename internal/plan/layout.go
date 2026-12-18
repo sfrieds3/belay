@@ -106,10 +106,9 @@ var localLinksOwner = owner{repo: localLinksRepo, name: defaultLinksOwner}
 
 func groupLinksOwner(group string) string { return "optional." + group }
 
-// discover finds the packages of the repo: top-level non-hidden directories
-// with at least one dot-* entry (excluding every optional group's directory),
-// plus the same one level down inside each optional group's directory. A
-// group directory need not exist.
+// discover finds top-level packages and packages one level down in groups.
+// An optional entry with no explicit dir and no nested packages can name a
+// top-level package directly. Group directories need not exist.
 func discover(fsys *overlay, repo string, groups map[string]manifest.Group, report func(error)) ([]Package, error) {
 	groupNames := make([]string, 0, len(groups))
 	groupDirs := map[string]bool{}
@@ -121,7 +120,9 @@ func discover(fsys *overlay, repo string, groups map[string]manifest.Group, repo
 		if err := manifest.ValidateGroupName(name); err != nil {
 			return nil, err
 		}
-		groupDirs[filepath.Join(repo, groups[name].DirFor(name))] = true
+		if dir := groups[name].Dir; dir != "" {
+			groupDirs[filepath.Join(repo, dir)] = true
+		}
 	}
 	var pkgs []Package
 	names := map[string]string{}
@@ -129,8 +130,11 @@ func discover(fsys *overlay, repo string, groups map[string]manifest.Group, repo
 		if (owner{name: name}).isConfig() {
 			return fmt.Errorf("package %q is reserved for config links", name)
 		}
-		if _, ok := groups[name]; ok {
-			return fmt.Errorf("package %q has the same name as an optional group", name)
+		if g, ok := groups[name]; ok {
+			if group != "" || g.Dir != "" {
+				return fmt.Errorf("package %q has the same name as an optional group", name)
+			}
+			group = name
 		}
 		if prev, ok := names[name]; ok {
 			return fmt.Errorf("package %q is both %s and %s", name, prev, dir)
@@ -165,19 +169,24 @@ func discover(fsys *overlay, repo string, groups map[string]manifest.Group, repo
 			if !ok {
 				continue
 			}
+			if group != "" {
+				groupDirs[parent] = true
+			}
 			if err := add(e.Name(), dir, group); stopOnError(report, err) {
 				return err
 			}
 		}
 		return nil
 	}
-	if err := scan(repo, ""); stopOnError(report, err) {
-		return nil, err
-	}
+	// Discover nested packages first so existing groups take precedence even
+	// when the group directory also has its own dot-* entries.
 	for _, name := range groupNames {
 		if err := scan(filepath.Join(repo, groups[name].DirFor(name)), name); stopOnError(report, err) {
 			return nil, err
 		}
+	}
+	if err := scan(repo, ""); stopOnError(report, err) {
+		return nil, err
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return pkgs[i].Name < pkgs[j].Name })
 	return pkgs, nil
@@ -1052,13 +1061,11 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 		}
 		if len(repoNames) > 0 {
 			for _, name := range repoNames {
-				if _, ok := l.findPackage(ri, name); ok {
-					selected[owner{repo: ri, name: name}] = true
-					matchedNames[name] = true
-					continue
-				}
 				if l.groups[ri][name] {
 					l.selectGroup(ri, name, selected)
+					matchedNames[name] = true
+				} else if _, ok := l.findPackage(ri, name); ok {
+					selected[owner{repo: ri, name: name}] = true
 					matchedNames[name] = true
 				}
 			}
