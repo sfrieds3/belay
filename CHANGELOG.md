@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/sfrieds3/belay/compare/v0.10.0...v0.11.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** allow unselected optional groups to overlap ([#59](https://github.com/sfrieds3/belay/issues/59)) ([09415e7](https://github.com/sfrieds3/belay/commit/09415e70f964096befabad88f40dee7c857b5e6a))
+* **plan:** deploy local links once across repos ([#60](https://github.com/sfrieds3/belay/issues/60)) ([e362feb](https://github.com/sfrieds3/belay/commit/e362feb2c5730508845a93cd16a444df339631a2))
+
 ## [0.10.0](https://github.com/sfrieds3/belay/compare/v0.9.0...v0.10.0) (2026-12-17)
 
 
