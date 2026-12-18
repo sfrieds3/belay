@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0](https://github.com/sfrieds3/belay/compare/v0.12.0...v0.13.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** support optional top-level packages ([#70](https://github.com/sfrieds3/belay/issues/70)) ([4efd8e0](https://github.com/sfrieds3/belay/commit/4efd8e004d936050ef2fc55f23ad2d99c020337c))
+
+
+### Bug Fixes
+
+* **plan:** preserve folded links during subset runs ([#69](https://github.com/sfrieds3/belay/issues/69)) ([b7ae28b](https://github.com/sfrieds3/belay/commit/b7ae28b5833f914d65d8ca84ce10a740a4dd29b7))
+
 ## [0.12.0](https://github.com/sfrieds3/belay/compare/v0.11.0...v0.12.0) (2026-12-18)
 
 
