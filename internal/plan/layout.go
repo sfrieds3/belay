@@ -6,6 +6,7 @@ package plan
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,9 +43,10 @@ type node struct {
 	source string
 	isDir  bool
 	pkgs   map[owner]bool
-	marker bool // a .belay-shared file sits in the source directory
-	split  bool // the source directory holds ## alternates or .tmpl templates
-	config bool // contributed by a config link, not a package
+	marker bool  // a .belay-shared file sits in the source directory
+	split  bool  // the source directory holds ## alternates or .tmpl templates
+	config bool  // contributed by a config link, not a package
+	owner  owner // the first owner to place this target
 }
 
 // configLink is one explicit target -> source placement from the config.
@@ -72,8 +74,12 @@ type layout struct {
 	hostname  string
 	dirs      map[owner]string // package directory by owner
 	templates []templateEntry  // selected .tmpl files and the links they feed
-	data      render.Context   // template data for this run
-	report    func(error)      // doctor continues after reporting recoverable errors
+	// overlaps holds every candidate for a leaf target claimed by more than
+	// one optional group. The first candidate is the default placement; the
+	// selection picks the one to deploy.
+	overlaps map[string][]linkEntry
+	data     render.Context // template data for this run
+	report   func(error)    // doctor continues after reporting recoverable errors
 }
 
 type linkEntry struct {
@@ -340,6 +346,14 @@ func junk(rel string, patterns []string) (bool, error) {
 
 func (l *layout) register(target, source string, isDir bool, o owner) error {
 	if prev, ok := l.nodes[target]; ok {
+		leaf := !isDir || o.isConfig()
+		prevLeaf := !prev.isDir || prev.config
+		if leaf && prevLeaf && !prev.pkgs[o] && l.addOverlap(target, prev, linkEntry{
+			target: target, source: source, isDir: false, pkg: o, config: o.isConfig(),
+		}) {
+			l.propagate(target, o)
+			return nil
+		}
 		if prev.config != o.isConfig() {
 			return l.duplicateTarget(target, l.otherOwner(prev, o), o)
 		}
@@ -354,8 +368,53 @@ func (l *layout) register(target, source string, isDir bool, o owner) error {
 		}
 		prev.pkgs[o] = true
 	} else {
-		l.nodes[target] = &node{target: target, source: source, isDir: isDir, pkgs: map[owner]bool{o: true}, config: o.isConfig()}
+		l.nodes[target] = &node{target: target, source: source, isDir: isDir, pkgs: map[owner]bool{o: true}, config: o.isConfig(), owner: o}
 	}
+	l.propagate(target, o)
+	return nil
+}
+
+// addOverlap records o's placement as an alternative for target when every
+// existing claimant is in a different optional group, so at most one of them
+// deploys in a valid run. It reports false when the claim is a plain duplicate.
+func (l *layout) addOverlap(target string, prev *node, e linkEntry) bool {
+	cands := l.overlaps[target]
+	if cands == nil {
+		cands = []linkEntry{{target: target, source: prev.source, pkg: prev.owner, config: prev.config}}
+	}
+	for _, c := range cands {
+		if !l.canOverlap(c.pkg, e.pkg) {
+			return false
+		}
+	}
+	if l.overlaps == nil {
+		l.overlaps = map[string][]linkEntry{}
+	}
+	l.overlaps[target] = append(cands, e)
+	return true
+}
+
+// canOverlap reports whether two owners may claim the same target: both belong
+// to optional groups, and not to the same group of the same repo.
+func (l *layout) canOverlap(a, b owner) bool {
+	ga, gb := l.ownerGroup(a), l.ownerGroup(b)
+	return ga != "" && gb != "" && (a.repo != b.repo || ga != gb)
+}
+
+// ownerGroup returns the optional group an owner belongs to, or "".
+func (l *layout) ownerGroup(o owner) string {
+	if group, ok := strings.CutPrefix(o.name, "optional."); ok {
+		return group
+	}
+	if o.isConfig() {
+		return ""
+	}
+	p, _ := l.findPackage(o.repo, o.name)
+	return p.Group
+}
+
+// propagate adds o to every existing ancestor node of target.
+func (l *layout) propagate(target string, o owner) {
 	for d := filepath.Dir(target); pathWithin(d, l.home); d = filepath.Dir(d) {
 		n, ok := l.nodes[d]
 		if !ok {
@@ -366,7 +425,6 @@ func (l *layout) register(target, source string, isDir bool, o owner) error {
 			break
 		}
 	}
-	return nil
 }
 
 func (l *layout) duplicateTarget(target string, a, b owner) error {
@@ -689,7 +747,7 @@ func (l *layout) registerConfigLinks() error {
 	seen := map[string]owner{}
 	unique := l.config[:0]
 	for _, cl := range l.config {
-		if prev, ok := seen[cl.target]; ok {
+		if prev, ok := seen[cl.target]; ok && !l.canOverlap(prev, cl.owner) {
 			err := l.duplicateTarget(cl.target, prev, cl.owner)
 			if l.stop(err) {
 				return err
@@ -857,6 +915,57 @@ func (l *layout) place() {
 	for _, cl := range l.config {
 		l.links[cl.target] = linkEntry{target: cl.target, source: cl.source, pkg: cl.owner, config: true}
 	}
+	// A contested target defaults to its first claimant; plannedFor swaps in
+	// the selected one.
+	for target, cands := range l.overlaps {
+		l.links[target] = cands[0]
+	}
+}
+
+// plannedFor returns the placements for a selection: the full layout with each
+// contested target given to its selected claimant. Two selected claimants are
+// a duplicate target unless lenient, which keeps the first.
+func (l *layout) plannedFor(selected map[owner]bool, lenient bool) (map[string]linkEntry, error) {
+	if len(l.overlaps) == 0 {
+		return l.links, nil
+	}
+	planned := maps.Clone(l.links)
+	targets := make([]string, 0, len(l.overlaps))
+	for target := range l.overlaps {
+		targets = append(targets, target)
+	}
+	sort.Strings(targets)
+	for _, target := range targets {
+		var chosen *linkEntry
+		for i, c := range l.overlaps[target] {
+			if !selected[c.pkg] {
+				continue
+			}
+			if chosen == nil {
+				chosen = &l.overlaps[target][i]
+				continue
+			}
+			if !lenient {
+				return nil, l.duplicateTarget(target, chosen.pkg, c.pkg)
+			}
+		}
+		if chosen != nil {
+			planned[target] = *chosen
+		}
+	}
+	return planned, nil
+}
+
+// claimant returns the placement at target whose source is dest, checking
+// every candidate of a contested target.
+func (l *layout) claimant(planned map[string]linkEntry, target, dest string) (linkEntry, bool) {
+	for _, c := range l.overlaps[target] {
+		if c.source == dest {
+			return c, true
+		}
+	}
+	link, ok := planned[target]
+	return link, ok && link.source == dest
 }
 
 func solePkg(n *node) owner {
@@ -868,9 +977,9 @@ func solePkg(n *node) owner {
 
 // requiredDirs returns the real directories that must exist for the selected
 // links, excluding home itself.
-func (l *layout) requiredDirs(selected map[owner]bool) map[string]bool {
+func (l *layout) requiredDirs(planned map[string]linkEntry, selected map[owner]bool) map[string]bool {
 	dirs := map[string]bool{}
-	for target, link := range l.links {
+	for target, link := range planned {
 		if !selected[link.pkg] {
 			continue
 		}

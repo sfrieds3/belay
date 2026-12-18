@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0](https://github.com/sfrieds3/belay/compare/v0.9.0...v0.10.0) (2026-12-17)
+
+
+### Features
+
+* **doctor:** add --no-foreign to hide foreign links ([#62](https://github.com/sfrieds3/belay/issues/62)) ([26751c7](https://github.com/sfrieds3/belay/commit/26751c7a6cf830c18e9ee6ddc42893c920346247))
+
+
+### Bug Fixes
+
+* **cli:** report the installed belay version ([#61](https://github.com/sfrieds3/belay/issues/61)) ([b69ee3e](https://github.com/sfrieds3/belay/commit/b69ee3e49454e06a9f6d366f34fd0408154af44f))
+
 ## [0.9.0](https://github.com/sfrieds3/belay/compare/v0.8.0...v0.9.0) (2026-12-16)
 
 

@@ -30,7 +30,7 @@ type Report struct {
 // for the selected packages. It never applies actions or proposes adoption.
 func Status(opts Options) (*Report, error) {
 	opts.Adopt = false
-	p, err := newPlanner(opts)
+	p, err := newPlanner(opts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func (s *linkInventory) add(target string, includeForeign bool) error {
 }
 
 func (s *linkInventory) linkOwner(target, dest string) (owner, bool) {
-	if l, ok := s.l.links[target]; ok && l.source == dest {
+	if l, ok := s.l.claimant(s.l.links, target, dest); ok {
 		return l.pkg, true // includes explicit links to sources outside the repos
 	}
 	for path := dest; ; path = filepath.Dir(path) {

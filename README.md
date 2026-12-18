@@ -75,9 +75,9 @@ with = ["work"]        # optional groups to deploy
 packages = ["nvim"]    # replaces the default selection; with still adds groups
 ```
 
-An optional group's `when` table can specify `os` (Go's `GOOS`, e.g. `darwin` or `linux`), `hostname` (as reported by `hostname`), or both. Values match exactly and, when both are set, both must match. A matching group joins the default selection; positional names or a profile's `packages` replace that selection. You can still deploy any group by name, with `-w GROUP` or `--with all`, or through a profile's `with`, regardless of its condition. Nonmatching groups still count for folding and duplicate-target checks, and a change in matching does not prune their existing links.
+An optional group's `when` table can specify `os` (Go's `GOOS`, e.g. `darwin` or `linux`), `hostname` (as reported by `hostname`), or both. Values match exactly and, when both are set, both must match. A matching group joins the default selection; positional names or a profile's `packages` replace that selection. You can still deploy any group by name, with `-w GROUP` or `--with all`, or through a profile's `with`, regardless of its condition. Nonmatching groups still count for folding, and a change in matching does not prune their existing links.
 
-Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. A repo's top-level `[links]` deploy with the default selection, but not when positional names or profile `packages` replace it; a group's `links` deploy whenever that group is selected, including automatically. A target may belong to only one owner: a duplicate across `[links]`, groups, or packages is an error naming both.
+Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. A repo's top-level `[links]` deploy with the default selection, but not when positional names or profile `packages` replace it; a group's `links` deploy whenever that group is selected, including automatically. A target may belong to only one owner: a duplicate across `[links]`, groups, or packages is an error naming both. The exception is optional groups: packages or links in different optional groups may claim the same file or link target (say a `mac` and a `linux` group each providing `~/.config/tool/conf`), and the selected group's version deploys. Selecting two groups that claim the same target is still a duplicate-target error. A target shared by an optional group and the default group, repo `[links]`, or machine-wide local `[links]` is always an error.
 
 A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). For repo-scoped links, an existing symlink at the target that points elsewhere is relinked, even a foreign one. A real file or directory is a conflict unless adoption is explicitly requested. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config simply stops managing it (nothing is pruned, since pruning only removes repo-pointing symlinks; a source inside another repo of the run counts as repo-pointing).
 
@@ -106,7 +106,7 @@ shared = ["ssh"]
 
 ## Multiple repos
 
-`repos` (or repeated `-C`) runs several dotfiles repos in one combined plan. They are folded together as a single layout, so two repos can both contribute to `~/.config/nvim`: the directory becomes real and each repo's files are linked inside it. A target still belongs to one owner; two repos claiming the same file is a duplicate-target error naming both.
+`repos` (or repeated `-C`) runs several dotfiles repos in one combined plan. They are folded together as a single layout, so two repos can both contribute to `~/.config/nvim`: the directory becomes real and each repo's files are linked inside it. The same ownership rules apply across repos: two repos claiming the same file is a duplicate-target error naming both, unless the claims are in different optional groups and at most one claimant is selected.
 
 Ownership is by repo root: a link is belay's when it points into any repo of the run. A run that only knows one repo never prunes another repo's links, and a combined run prunes a link only when no repo in the run still plans it.
 
@@ -214,6 +214,7 @@ belay completion (zsh|bash|fish)
       --local-config FILE  local config (default:
                            $XDG_CONFIG_HOME/belay/config.toml)
       --no-local           skip the local config
+      --no-foreign         doctor: hide foreign links
   -n, --check              dry run: print the plan; exit 1 if anything would
                            change
       --no-prune           do not remove stale links
@@ -268,7 +269,7 @@ The inventory covers every package of the supplied repos, including packages not
 
 The action list uses the same repo, profile, package, and group selection as deployment, and respects `--no-prune`. `--adopt` does not hide conflicts in status, and `--quiet` hides healthy managed links and the summary. Exit codes: `0` in sync, `1` drift, dangling links, or missing config sources, `2` conflicts or errors. To deploy a package named `status`, use `belay -- status`.
 
-`belay doctor` reports layout problems in one read-only pass. It checks all packages and optional groups in the resolved repos, not just the ones a profile would deploy. It reports config and vars errors, duplicate targets, template failures, blocked placements, foreign or dangling links in the status inventory, and orphaned `.belay/generated` directories. It does not report links or generated files that simply haven't been deployed yet.
+`belay doctor` reports layout problems in one read-only pass. It checks all packages and optional groups in the resolved repos, not just the ones a profile would deploy. It reports config and vars errors, duplicate targets, template failures, blocked placements, foreign or dangling links in the status inventory, and orphaned `.belay/generated` directories. It does not report links or generated files that simply haven't been deployed yet. `--no-foreign` hides foreign links from the inventory, including dangling ones, while still reporting managed links, conflicts, and other findings.
 
 ```sh
 belay doctor -C ~/dotfiles -C ~/work-dotfiles
@@ -304,4 +305,7 @@ belay completion fish > ~/.config/fish/completions/belay.fish
 just build   # bin/belay
 just test
 just check   # gofmt, vet, race tests
+just hooks   # enable the commit-msg hook
 ```
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`type(scope): description`), because releases are versioned from them. `just hooks` enables the local `commit-msg` check; CI also validates every commit in a pull request.

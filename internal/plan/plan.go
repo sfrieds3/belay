@@ -162,7 +162,7 @@ func Discover(repo string, cfg *manifest.Config) ([]Package, error) {
 
 // Build computes the plan for the selected packages of every repo.
 func Build(opts Options) (*Plan, error) {
-	p, err := newPlanner(opts)
+	p, err := newPlanner(opts, false)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,9 @@ func Build(opts Options) (*Plan, error) {
 	return &Plan{Actions: actions, Packages: p.l.pkgs}, nil
 }
 
-func newPlanner(opts Options) (*planner, error) {
+// newPlanner builds the layout and selection. lenient lets selected claimants
+// of one contested target coexist, for removal-only and read-only checks.
+func newPlanner(opts Options, lenient bool) (*planner, error) {
 	if len(opts.Repos) == 0 {
 		return nil, fmt.Errorf("at least one repo is required")
 	}
@@ -212,16 +214,20 @@ func newPlanner(opts Options) (*planner, error) {
 	if len(opts.Packages) == 0 {
 		l.selectAutomaticGroups(repos, selected)
 	}
-	return plannerFor(l, selected, opts), nil
+	return plannerFor(l, selected, opts, lenient)
 }
 
-func plannerFor(l *layout, selected map[owner]bool, opts Options) *planner {
+func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) (*planner, error) {
+	planned, err := l.plannedFor(selected, lenient)
+	if err != nil {
+		return nil, err
+	}
 	return &planner{
 		l:         l,
 		home:      l.home,
 		repos:     l.repos,
 		selected:  selected,
-		planned:   l.links,
+		planned:   planned,
 		migrating: map[string]bool{},
 		blocked:   map[string]bool{},
 		replacing: map[string]bool{},
@@ -230,7 +236,7 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options) *planner {
 		noPrune:   opts.NoPrune,
 		pending:   opts.Pending,
 		skipPrune: map[string]bool{},
-	}
+	}, nil
 }
 
 type planner struct {
@@ -280,7 +286,7 @@ func (p *planner) actions() ([]Action, error) {
 
 func (p *planner) placementActions() ([]Action, error) {
 	var dirActions []Action
-	required := p.l.requiredDirs(p.selected)
+	required := p.l.requiredDirs(p.planned, p.selected)
 	dirs := make([]string, 0, len(required))
 	for d := range required {
 		dirs = append(dirs, d)
@@ -484,6 +490,9 @@ func (p *planner) canReplace(target string) (bool, error) {
 			if p.owns(resolved) {
 				n := p.l.nodes[path]
 				if n == nil && !p.noPrune || n != nil && resolved == filepath.Clean(n.source) {
+					return nil
+				}
+				if link, ok := p.planned[path]; ok && resolved == filepath.Clean(link.source) {
 					return nil
 				}
 			}

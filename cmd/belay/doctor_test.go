@@ -72,6 +72,50 @@ func TestDoctorCollectsIndependentProblems(t *testing.T) {
 	}
 }
 
+func TestDoctorNoForeignHidesOnlyForeignLinks(t *testing.T) {
+	repo, home := setupCLI(t)
+	write(t, filepath.Join(home, ".config/nvim/keep"), "keep")
+	foreign := t.TempDir()
+	localConfig(t, `[links]
+"~/.config/missing-local" = "~/gone"
+`)
+	for path, dest := range map[string]string{
+		filepath.Join(home, ".config/foreign"):         foreign,
+		filepath.Join(home, ".config/missing-foreign"): filepath.Join(t.TempDir(), "gone"),
+		filepath.Join(home, ".config/missing-local"):   filepath.Join(home, "gone"),
+		filepath.Join(home, ".gone"):                   filepath.Join(repo, "git/gone"),
+	} {
+		if err := os.Symlink(dest, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"doctor", "-C", repo, "--home", home}
+	code, _, errs := exec(t, args...)
+	if code != 1 {
+		t.Fatalf("doctor = %d: %s", code, errs)
+	}
+	for _, part := range []string{"foreign: ~/.config/foreign", "dangling foreign: ~/.config/missing-foreign", "dangling managed", "conflict: ! ~/.config/nvim"} {
+		if !strings.Contains(errs, part) {
+			t.Errorf("doctor didn't report %q:\n%s", part, errs)
+		}
+	}
+
+	code, _, errs = exec(t, append(args, "--no-foreign")...)
+	if code != 1 {
+		t.Fatalf("doctor --no-foreign = %d: %s", code, errs)
+	}
+	for _, part := range []string{"foreign", "missing-foreign"} {
+		if strings.Contains(errs, part) {
+			t.Errorf("doctor --no-foreign still reported %q:\n%s", part, errs)
+		}
+	}
+	for _, part := range []string{"dangling managed " + repo, "dangling managed local [links]: ~/.config/missing-local", "conflict: ! ~/.config/nvim"} {
+		if !strings.Contains(errs, part) {
+			t.Errorf("doctor --no-foreign dropped %q:\n%s", part, errs)
+		}
+	}
+}
+
 func TestDoctorIgnoresPendingChangesAndSkipsSymlinkTrees(t *testing.T) {
 	repo, home := setupCLI(t)
 	write(t, filepath.Join(repo, "git/dot-good.tmpl"), "{{.OS}}")

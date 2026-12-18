@@ -29,7 +29,11 @@ func Doctor(opts Options, report func(error)) *Report {
 	for _, cl := range l.config {
 		selected[cl.owner] = true
 	}
-	p := plannerFor(l, selected, Options{})
+	p, err := plannerFor(l, selected, Options{}, true)
+	if err != nil {
+		report(err)
+		return &Report{}
+	}
 	actions, err := p.placementActions()
 	l.stop(err)
 	links, err := l.inventory()

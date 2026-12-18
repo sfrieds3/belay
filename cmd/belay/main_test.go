@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -181,11 +182,32 @@ func TestRepoResolution(t *testing.T) {
 	}
 }
 
+func TestReportedVersion(t *testing.T) {
+	for _, tt := range []struct {
+		name, stamped string
+		info          *debug.BuildInfo
+		want          string
+	}{
+		{"release stamp wins", "1.2.3", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.4"}}, "1.2.3"},
+		{"module release", "", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}}, "1.2.3"},
+		{"pseudo-version", "", &debug.BuildInfo{Main: debug.Module{Version: "v0.0.0-20261217180000-abcdef123456"}}, "0.0.0-20261217180000-abcdef123456"},
+		{"development build", "", &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}, "dev"},
+		{"empty module version", "", &debug.BuildInfo{}, "dev"},
+		{"no build info", "", nil, "dev"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reportedVersion(tt.stamped, tt.info); got != tt.want {
+				t.Errorf("reportedVersion = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFlags(t *testing.T) {
 	repo, home := setupCLI(t)
 
 	code, out, _ := exec(t, "--version")
-	if code != 0 || !strings.Contains(out, "belay dev") {
+	if code != 0 || out != "belay dev\n" {
 		t.Fatalf("--version = %d %q", code, out)
 	}
 
