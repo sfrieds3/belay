@@ -74,9 +74,8 @@ type layout struct {
 	hostname  string
 	dirs      map[owner]string // package directory by owner
 	templates []templateEntry  // selected .tmpl files and the links they feed
-	// overlaps holds every candidate for a leaf target claimed by more than
-	// one optional group. The first candidate is the default placement; the
-	// selection picks the one to deploy.
+	// overlaps holds every candidate for a contested leaf target. The first
+	// candidate is the fallback placement; the selection picks one to deploy.
 	overlaps map[string][]linkEntry
 	data     render.Context // template data for this run
 	report   func(error)    // doctor continues after reporting recoverable errors
@@ -345,60 +344,59 @@ func junk(rel string, patterns []string) (bool, error) {
 }
 
 func (l *layout) register(target, source string, isDir bool, o owner) error {
-	if prev, ok := l.nodes[target]; ok {
-		leaf := !isDir || o.isConfig()
-		prevLeaf := !prev.isDir || prev.config
-		if leaf && prevLeaf && !prev.pkgs[o] && l.addOverlap(target, prev, linkEntry{
-			target: target, source: source, isDir: false, pkg: o, config: o.isConfig(),
-		}) {
-			l.propagate(target, o)
-			return nil
+	prev := l.nodes[target]
+	config := o.isConfig()
+	switch {
+	case prev == nil:
+		l.nodes[target] = &node{target: target, source: source, isDir: isDir, pkgs: map[owner]bool{o: true}, config: config, owner: o}
+	case (!isDir || config) && (!prev.isDir || prev.config):
+		if err := l.addOverlap(target, prev, linkEntry{target: target, source: source, pkg: o, config: config}); err != nil {
+			return err
 		}
-		if prev.config != o.isConfig() {
-			return l.duplicateTarget(target, l.otherOwner(prev, o), o)
-		}
-		if prev.isDir != isDir {
-			return fmt.Errorf("target %s is both a file (%s) and a directory (%s)", Abbrev(target, l.home), prev.source, source)
-		}
-		if !isDir && prev.source != source {
-			return l.duplicateTarget(target, l.otherOwner(prev, o), o)
-		}
-		if isDir && prev.source != source && prev.pkgs[o] {
-			return l.duplicateTarget(target, l.otherOwner(prev, o), o)
-		}
+	case prev.config != config:
+		return l.duplicateTarget(target, l.otherOwner(prev, o), o)
+	case prev.isDir != isDir:
+		return fmt.Errorf("target %s is both a file (%s) and a directory (%s)", Abbrev(target, l.home), prev.source, source)
+	case prev.source != source && prev.pkgs[o]:
+		return l.duplicateTarget(target, l.otherOwner(prev, o), o)
+	default:
 		prev.pkgs[o] = true
-	} else {
-		l.nodes[target] = &node{target: target, source: source, isDir: isDir, pkgs: map[owner]bool{o: true}, config: o.isConfig(), owner: o}
 	}
 	l.propagate(target, o)
 	return nil
 }
 
-// addOverlap records o's placement as an alternative for target when every
-// existing claimant is in a different optional group, so at most one of them
-// deploys in a valid run. It reports false when the claim is a plain duplicate.
-func (l *layout) addOverlap(target string, prev *node, e linkEntry) bool {
+// addOverlap records an alternative placement after checking it against every
+// existing claimant. Incompatible claims are errors even when unselected.
+func (l *layout) addOverlap(target string, prev *node, e linkEntry) error {
 	cands := l.overlaps[target]
 	if cands == nil {
 		cands = []linkEntry{{target: target, source: prev.source, pkg: prev.owner, config: prev.config}}
 	}
 	for _, c := range cands {
+		if c.pkg == e.pkg && c.source == e.source && !e.config {
+			return nil
+		}
 		if !l.canOverlap(c.pkg, e.pkg) {
-			return false
+			return l.duplicateTarget(target, c.pkg, e.pkg)
 		}
 	}
 	if l.overlaps == nil {
 		l.overlaps = map[string][]linkEntry{}
 	}
 	l.overlaps[target] = append(cands, e)
-	return true
+	return nil
 }
 
-// canOverlap reports whether two owners may claim the same target: both belong
-// to optional groups, and not to the same group of the same repo.
+// canOverlap allows a claim by an optional group to overlap a default owner
+// or a different optional group, including across repos. Machine-wide links
+// are not repo owners and never overlap.
 func (l *layout) canOverlap(a, b owner) bool {
+	if a == localLinksOwner || b == localLinksOwner {
+		return false
+	}
 	ga, gb := l.ownerGroup(a), l.ownerGroup(b)
-	return ga != "" && gb != "" && (a.repo != b.repo || ga != gb)
+	return (ga != "" || gb != "") && (a.repo != b.repo || ga != gb)
 }
 
 // ownerGroup returns the optional group an owner belongs to, or "".
@@ -744,20 +742,7 @@ func (l *layout) addRepo(ri int, root string) error {
 }
 
 func (l *layout) registerConfigLinks() error {
-	seen := map[string]owner{}
-	unique := l.config[:0]
-	for _, cl := range l.config {
-		if prev, ok := seen[cl.target]; ok && !l.canOverlap(prev, cl.owner) {
-			err := l.duplicateTarget(cl.target, prev, cl.owner)
-			if l.stop(err) {
-				return err
-			}
-			continue
-		}
-		seen[cl.target] = cl.owner
-		unique = append(unique, cl)
-	}
-	l.config = unique
+	registered := l.config[:0]
 	for _, cl := range l.config {
 		info, err := l.fs.lstat(cl.source)
 		if err != nil && !os.IsNotExist(err) {
@@ -767,10 +752,15 @@ func (l *layout) registerConfigLinks() error {
 			continue
 		}
 		isDir := err == nil && info.IsDir()
-		if err := l.register(cl.target, cl.source, isDir, cl.owner); l.stop(err) {
-			return err
+		if err := l.register(cl.target, cl.source, isDir, cl.owner); err != nil {
+			if l.stop(err) {
+				return err
+			}
+			continue
 		}
+		registered = append(registered, cl)
 	}
+	l.config = registered
 	return nil
 }
 

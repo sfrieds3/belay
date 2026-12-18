@@ -1157,7 +1157,7 @@ func TestLocalConfigLinkOverride(t *testing.T) {
 	}
 }
 
-func TestConfigLinkDuplicateTarget(t *testing.T) {
+func TestOptionalConfigLinkMayOverlapDefaultLink(t *testing.T) {
 	repo, home := setup(t)
 	write(t, filepath.Join(repo, "a.conf"), "a")
 	write(t, filepath.Join(repo, "b.conf"), "b")
@@ -1165,7 +1165,15 @@ func TestConfigLinkDuplicateTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = buildPlan(repo, home, cfg)
+	p, err := buildPlan(repo, home, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, names(p, home), []string{"create ~/.tool.conf"})
+	if got := p.Actions[0].Source; got != filepath.Join(repo, "a.conf") {
+		t.Fatalf("source = %q, want a.conf", got)
+	}
+	_, err = buildPlan(repo, home, cfg, func(s *plan.RepoSpec) { s.With = []string{"work"} })
 	if err == nil || !strings.Contains(err.Error(), "links") || !strings.Contains(err.Error(), "optional.work") {
 		t.Fatalf("duplicate target error = %v, want both owners", err)
 	}
@@ -1600,16 +1608,94 @@ func TestOptionalGroupsMayOverlap(t *testing.T) {
 	}
 }
 
-func TestOptionalGroupOverlapStillRejectsDefaultOwner(t *testing.T) {
+func TestOptionalGroupMayOverlapDefaultPackage(t *testing.T) {
 	repo, home := setup(t)
 	write(t, filepath.Join(repo, "base", "dot-tool.conf"), "base")
+	write(t, filepath.Join(repo, "work", "tool", "dot-tool.conf"), "work")
+	const config = "[optional.work]"
+	p := build(t, repo, home, config)
+	want(t, names(p, home), []string{"create ~/.tool.conf"})
+	if got := p.Actions[0].Source; got != filepath.Join(repo, "base", "dot-tool.conf") {
+		t.Fatalf("source = %q, want base package", got)
+	}
+	cfg, err := manifest.Parse(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = buildPlan(repo, home, cfg, func(s *plan.RepoSpec) { s.With = []string{"work"} })
+	if err == nil || !strings.Contains(err.Error(), "duplicate target ~/.tool.conf (from base and tool)") {
+		t.Fatalf("duplicate target error = %v, want both owners", err)
+	}
+}
+
+func TestInactiveOptionalGroupCannotOverlapMachineWideLink(t *testing.T) {
+	repo, home := setup(t)
 	write(t, filepath.Join(repo, "work", "tool", "dot-tool.conf"), "work")
 	cfg, err := manifest.Parse("[optional.work]")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := buildPlan(repo, home, cfg); err == nil || !strings.Contains(err.Error(), "duplicate target") {
-		t.Fatalf("expected a duplicate target error, got %v", err)
+	_, err = plan.Build(plan.Options{
+		Repos:      []plan.RepoSpec{{Root: repo, Config: cfg}},
+		Home:       home,
+		LocalLinks: map[string]string{"~/.tool.conf": "~/source.conf"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "duplicate target ~/.tool.conf (from tool and local [links])") {
+		t.Fatalf("duplicate target error = %v, want both owners", err)
+	}
+}
+
+func TestOptionalGroupMayOverlapDefaultPackageAcrossRepos(t *testing.T) {
+	baseRepo, home := setup(t)
+	workRepo := t.TempDir()
+	base := filepath.Join(baseRepo, "base", "dot-config", "tool", "conf")
+	work := filepath.Join(workRepo, "work", "tool", "dot-config", "tool", "conf")
+	write(t, base, "base")
+	write(t, work, "work")
+	cfg, err := manifest.Parse("[optional.work]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Discover the optional contender first. Default selection must still
+	// choose the default package and fold both into real directories.
+	opts := plan.Options{Home: home, Repos: []plan.RepoSpec{{Root: workRepo, Config: cfg}, {Root: baseRepo}}}
+	p, err := plan.Build(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, names(p, home), []string{"create ~/.config", "create ~/.config/tool", "create ~/.config/tool/conf"})
+	run(t, p, workRepo, baseRepo)
+	target := filepath.Join(home, ".config", "tool", "conf")
+	if got := resolved(t, target); got != resolved(t, base) {
+		t.Fatalf("default link = %q, want %q", got, base)
+	}
+
+	opts.Packages = []string{"work"}
+	p, err = plan.Build(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, names(p, home), []string{"relink ~/.config/tool/conf"})
+	run(t, p, workRepo, baseRepo)
+	if got := resolved(t, target); got != resolved(t, work) {
+		t.Fatalf("optional link = %q, want %q", got, work)
+	}
+
+	// A subset run that scans the same directory must not prune the overlap.
+	write(t, filepath.Join(baseRepo, "extra", "dot-config", "tool", "extra"), "extra")
+	opts.Packages = []string{"extra"}
+	p, err = plan.Build(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, names(p, home), []string{"create ~/.config/tool/extra"})
+
+	opts.Packages = nil
+	opts.With = []string{"work"}
+	_, err = plan.Build(opts)
+	if err == nil || !strings.Contains(err.Error(), "duplicate target ~/.config/tool/conf") ||
+		!strings.Contains(err.Error(), "tool in "+workRepo) || !strings.Contains(err.Error(), "base in "+baseRepo) {
+		t.Fatalf("duplicate target error = %v, want both repo-qualified owners", err)
 	}
 }
 
