@@ -54,6 +54,17 @@ is linked whole when it can be, except `~/.config`, `~/.local`, `~/.local/bin`,
 entry. `shared` entries are global across the repos in a
 run.
 
+**Deploy a non-dot path (`~/bin`, `~/Library`):** only `dot-*` entries deploy
+by default. Opt a package in by naming exact top-level entries. `~/Library` is
+always real; if another directory such as `~/bin` already exists for real in
+home, also mark it shared.
+
+```toml
+shared = ["~/bin"]
+[include]
+demo = ["bin", "Library"]
+```
+
 **Add a second repo (e.g. work dotfiles) in one command:**
 
 ```toml

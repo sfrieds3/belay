@@ -277,6 +277,15 @@ func explicitRepoShared(dirs []string, c *manifest.Config) []string {
 	return nil
 }
 
+// explicitRepoInclude returns the machine's include entries on a -C run, whose
+// repos need not hold the packages they name.
+func explicitRepoInclude(dirs []string, c *manifest.Config) map[string][]string {
+	if len(dirs) > 0 && c != nil {
+		return c.Include
+	}
+	return nil
+}
+
 func localLinks(c *manifest.Config) map[string]string {
 	if c == nil {
 		return nil

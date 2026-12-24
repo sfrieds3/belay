@@ -287,7 +287,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		positional = nil
 	}
 	opts := plan.Options{
-		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), Vars: vars,
+		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), LocalInclude: explicitRepoInclude(dirs, local), Vars: vars,
 		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Backup: backup,
 		// A missing inherited profile must not turn defaults into a new selection.
 		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),

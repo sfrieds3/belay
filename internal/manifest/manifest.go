@@ -3,8 +3,10 @@ package manifest
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -93,6 +95,10 @@ type Config struct {
 	Shared []string `toml:"shared"`
 	// Skip adds basename globs to the built-in junk list.
 	Skip []string `toml:"skip"`
+	// Include opts packages into deploying non-dot top-level entries, keyed by
+	// package name. Each entry is the name it deploys as, without a ## selector
+	// or .tmpl suffix.
+	Include map[string][]string `toml:"include"`
 	// Optional declares optional groups by name.
 	Optional map[string]Group `toml:"optional"`
 	// Links are extra placements always deployed when no positional names
@@ -206,6 +212,9 @@ func (c *Config) validate(source string, local bool) error {
 	if err := checkLinks(c.Links); err != nil {
 		return fmt.Errorf("%s: %w", source, err)
 	}
+	if err := checkInclude(c.Include); err != nil {
+		return fmt.Errorf("%s: %w", source, err)
+	}
 	for _, r := range c.Repos {
 		if r == "" {
 			return fmt.Errorf("%s: empty repos entry", source)
@@ -222,7 +231,7 @@ func (c *Config) validate(source string, local bool) error {
 			continue
 		}
 		if p.Repo != "" || len(p.Repos) > 0 || p.Profile != "" || len(p.Projects) > 0 || len(p.Profiles) > 0 {
-			return fmt.Errorf("%s: projects[%q] may only set shared, skip, optional, links", source, key)
+			return fmt.Errorf("%s: projects[%q] may only set shared, skip, include, optional, links", source, key)
 		}
 		if err := p.validate(fmt.Sprintf("%s: projects[%q]", source, key), true); err != nil {
 			return err
@@ -258,6 +267,24 @@ func validateProfiles(source string, profiles map[string]Profile, local bool) er
 		for _, pkg := range p.Packages {
 			if pkg == "" {
 				return fmt.Errorf("%s: profile %q: empty packages entry", source, name)
+			}
+		}
+	}
+	return nil
+}
+
+// checkInclude requires every entry to be a single non-hidden name that would
+// not already deploy.
+func checkInclude(include map[string][]string) error {
+	for _, pkg := range slices.Sorted(maps.Keys(include)) {
+		for _, name := range include[pkg] {
+			switch {
+			case name == "" || strings.ContainsAny(name, `/\`):
+				return fmt.Errorf("include %q: entry %q must be a single top-level name", pkg, name)
+			case strings.HasPrefix(name, ".") || strings.HasPrefix(name, "dot-"):
+				return fmt.Errorf("include %q: entry %q: hidden names are not allowed; dot-* entries already deploy", pkg, name)
+			case strings.Contains(name, "##") || strings.HasSuffix(name, ".tmpl"):
+				return fmt.Errorf("include %q: entry %q: name what it deploys as, without ## or .tmpl", pkg, name)
 			}
 		}
 	}
@@ -317,8 +344,9 @@ func checkRelDir(dir string) error {
 }
 
 // Merge folds a local config onto the repo config. shared and skip
-// concatenate; optional groups merge per name. A local dir or when replaces
-// the repo value. The local-only keys are not merged.
+// concatenate, as do include lists per package; optional groups merge per name.
+// A local dir or when replaces the repo value. The local-only keys are not
+// merged.
 func (c *Config) Merge(local *Config) {
 	if local == nil {
 		return
@@ -326,6 +354,12 @@ func (c *Config) Merge(local *Config) {
 	c.Shared = append(c.Shared, local.Shared...)
 	c.Skip = append(c.Skip, local.Skip...)
 	mergeLinks(&c.Links, local.Links)
+	for pkg, names := range local.Include {
+		if c.Include == nil {
+			c.Include = map[string][]string{}
+		}
+		c.Include[pkg] = append(c.Include[pkg], names...)
+	}
 	for name, g := range local.Optional {
 		cur := c.Optional[name]
 		if g.Dir != "" {
