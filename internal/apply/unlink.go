@@ -11,13 +11,17 @@ import (
 
 // makeDir marks the requested directory only when we actually create it.
 // MkdirAll on the parent retains the existing behavior for missing ancestors.
-func makeDir(path string) error {
+// An existing directory keeps its mode.
+func makeDir(path string, mode os.FileMode) error {
+	if mode == 0 {
+		mode = 0o755
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.Mkdir(path, 0o755); err != nil {
+	if err := os.Mkdir(path, mode); err != nil {
 		if os.IsExist(err) {
-			return os.MkdirAll(path, 0o755)
+			return os.MkdirAll(path, mode)
 		}
 		return err
 	}

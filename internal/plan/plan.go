@@ -60,6 +60,9 @@ type Action struct {
 	Previous     string            // observed destination of a link being replaced or removed
 	ReplaceLinks map[string]string // observed links approved for re-folding
 	cleanup      []string          // destinations of links that disappear during a layout change
+	// Mode is the permission bits of a directory a Create or Migrate makes;
+	// zero means the default.
+	Mode fs.FileMode
 	// RenderFailed distinguishes a failed render from a placement conflict.
 	RenderFailed bool
 	// Files is a Render action's desired directory content, keyed by path
@@ -320,8 +323,9 @@ func (p *planner) placementActions() ([]Action, error) {
 			continue
 		}
 		p.skipPrune[dir] = true
+		mode, _ := p.l.alwaysRealMode(dir)
 		if p.underMigrating(dir) {
-			dirActions = append(dirActions, Action{Type: Create, Target: dir})
+			dirActions = append(dirActions, Action{Type: Create, Target: dir, Mode: mode})
 			continue
 		}
 		status, dest, err := p.inspectDir(dir)
@@ -334,9 +338,10 @@ func (p *planner) placementActions() ([]Action, error) {
 		}
 		switch status {
 		case dirMissing:
-			dirActions = append(dirActions, Action{Type: Create, Target: dir})
+			dirActions = append(dirActions, Action{Type: Create, Target: dir, Mode: mode})
 		case dirOurs:
 			a := p.migrationAction(dir, dest)
+			a.Mode = mode
 			if a.IsConflict() {
 				p.blocked[dir] = true
 			} else {

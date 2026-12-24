@@ -34,7 +34,8 @@ const usageText = `belay links dotfiles repos into place.
 
 Each top-level directory with a dot-* entry is a package; dot-* entries deploy
 into home with dot- renamed to . at every depth. Directories shared by two or
-more packages become real directories, everything else is linked whole.
+more packages, and parents like ~/.config and ~/.ssh, become real directories,
+everything else is linked whole.
 [optional.NAME] selects a nested group or a same-named top-level package.
 Optional entries deploy when explicitly selected or when 'when' matches.
 Repo config lives in .belay/config.toml; the local config can add repos,

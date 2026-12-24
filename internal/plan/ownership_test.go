@@ -94,12 +94,12 @@ func TestApplyRechecksOwnershipAfterPlanning(t *testing.T) {
 	for _, mode := range []string{"relink", "migrate", "prune", "replace"} {
 		t.Run(mode, func(t *testing.T) {
 			repo, home := setup(t)
-			source := filepath.Join(repo, "demo", "dot-config", "app")
+			source := filepath.Join(repo, "demo", "dot-demo", "app")
 			old := filepath.Join(source, "a")
 			write(t, old, "repo a")
 			doc := filepath.Join(repo, "docs", "readme")
 			write(t, doc, "keep")
-			target := filepath.Join(home, ".config")
+			target := filepath.Join(home, ".demo")
 			link := target
 			dest := filepath.Dir(source)
 			cfg := ""
@@ -107,7 +107,7 @@ func TestApplyRechecksOwnershipAfterPlanning(t *testing.T) {
 			case "relink":
 				dest = old
 			case "migrate":
-				cfg = "shared = ['~/.config']"
+				cfg = "shared = ['~/.demo']"
 			case "prune":
 				link = filepath.Join(home, "stale")
 			case "replace":

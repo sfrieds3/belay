@@ -79,11 +79,11 @@ func one(a plan.Action, p *plan.Plan, roots []string) error {
 		if err := os.Remove(a.Target); err != nil {
 			return err
 		}
-		return makeDir(a.Target)
+		return makeDir(a.Target, a.Mode)
 	case plan.Create:
 		// A create with no source is a directory.
 		if a.Source == "" {
-			return makeDir(a.Target)
+			return makeDir(a.Target, a.Mode)
 		}
 		return link(a.Target, a.Source, roots)
 	case plan.Relink:

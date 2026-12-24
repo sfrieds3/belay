@@ -38,11 +38,14 @@ under `--check`, 2 conflicts/errors.
 **Force a directory to stay real (per-file links):**
 
 ```toml
-shared = ["ssh", "~/.local/bin"]  # a package name or a ~/target dir
+shared = ["ssh", "~/.config/demo"]  # a package name or a ~/target dir
 ```
 
 or drop a `.belay-shared` file in the source directory. Without this, a directory
-is linked whole when it can be. `shared` entries are global across the repos in a
+is linked whole when it can be, except `~/.config`, `~/.local`, `~/.local/bin`,
+`~/.local/share`, `~/.local/state`, `~/.ssh`, `~/.gnupg`, `~/Library` and
+`~/Library/Application Support`, which are always real and need no `shared`
+entry. `shared` entries are global across the repos in a
 run.
 
 **Add a second repo (e.g. work dotfiles) in one command:**
@@ -116,8 +119,8 @@ package's whole-dir link. Group-scoped links go under `[optional.NAME.links]`.
 file or directory from home into the package with `dot-` renaming
 (`~/.config/foo` -> `PACKAGE/dot-config/foo`), creating the package if needed,
 then links it back. Preview with `belay add -n PATH PACKAGE`. Nothing moves if
-the package's plan has a conflict; when a lone package would link a parent like
-`~/.config` whole, add `shared = ["~/.config"]` first. Use `--adopt` instead to
+the package's plan has a conflict; when a lone package would link an existing
+parent like `~/.demo` whole, add `shared = ["~/.demo"]` first. Use `--adopt` instead to
 pull in many existing files at once.
 
 ## Guardrails
