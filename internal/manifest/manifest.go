@@ -17,11 +17,11 @@ const RepoConfigRel = ".belay/config.toml"
 // AllGroups is the selection keyword for every optional group, not a group name.
 const AllGroups = "all"
 
-// Group is one optional group: a repo-relative directory whose packages are
-// deployed only when the group is selected.
+// Group is an optional selection for a container of packages or a single
+// same-named top-level package.
 type Group struct {
-	// Dir is the repo-relative directory of the group. Empty means the group
-	// name.
+	// Dir explicitly names a repo-relative container. When empty, discovery
+	// uses the group name and may select a top-level package directly.
 	Dir string `toml:"dir"`
 	// Links are extra placements deployed with the group: target -> source.
 	Links map[string]string `toml:"links"`
@@ -110,6 +110,8 @@ type Config struct {
 	Profile string `toml:"profile"`
 	// Projects scopes local overrides to one repo root, keyed by path.
 	Projects map[string]*Config `toml:"projects"`
+
+	deprecations []string
 }
 
 // Default returns the configuration used when there is no repo config.
@@ -163,6 +165,7 @@ func parse(text, source string, local bool) (*Config, error) {
 	if err := c.validate(source, local); err != nil {
 		return nil, err
 	}
+	c.deprecations = deprecations(md, local)
 	return c, nil
 }
 

@@ -11,13 +11,17 @@ import (
 
 // makeDir marks the requested directory only when we actually create it.
 // MkdirAll on the parent retains the existing behavior for missing ancestors.
-func makeDir(path string) error {
+// An existing directory keeps its mode.
+func makeDir(path string, mode os.FileMode) error {
+	if mode == 0 {
+		mode = 0o755
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.Mkdir(path, 0o755); err != nil {
+	if err := os.Mkdir(path, mode); err != nil {
 		if os.IsExist(err) {
-			return os.MkdirAll(path, 0o755)
+			return os.MkdirAll(path, mode)
 		}
 		return err
 	}
@@ -25,7 +29,7 @@ func makeDir(path string) error {
 	return nil
 }
 
-func unlink(a plan.Action, roots []string) error {
+func unlink(a plan.Action, p *plan.Plan) error {
 	real, err := plan.UnlinkParentIsReal(a)
 	if err != nil {
 		return err
@@ -39,5 +43,5 @@ func unlink(a plan.Action, roots []string) error {
 	if a.Source == "" {
 		return fmt.Errorf("refusing to unlink without an expected destination")
 	}
-	return prune(a.Target, roots, a.Source)
+	return prune(a.Target, a.Source, p)
 }

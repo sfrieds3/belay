@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -181,11 +182,32 @@ func TestRepoResolution(t *testing.T) {
 	}
 }
 
+func TestReportedVersion(t *testing.T) {
+	for _, tt := range []struct {
+		name, stamped string
+		info          *debug.BuildInfo
+		want          string
+	}{
+		{"release stamp wins", "1.2.3", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.4"}}, "1.2.3"},
+		{"module release", "", &debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}}, "1.2.3"},
+		{"pseudo-version", "", &debug.BuildInfo{Main: debug.Module{Version: "v0.0.0-20261217180000-abcdef123456"}}, "0.0.0-20261217180000-abcdef123456"},
+		{"development build", "", &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}, "dev"},
+		{"empty module version", "", &debug.BuildInfo{}, "dev"},
+		{"no build info", "", nil, "dev"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reportedVersion(tt.stamped, tt.info); got != tt.want {
+				t.Errorf("reportedVersion = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFlags(t *testing.T) {
 	repo, home := setupCLI(t)
 
 	code, out, _ := exec(t, "--version")
-	if code != 0 || !strings.Contains(out, "belay dev") {
+	if code != 0 || out != "belay dev\n" {
 		t.Fatalf("--version = %d %q", code, out)
 	}
 
@@ -239,7 +261,7 @@ func TestAutomaticOptionalGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(repo, "personal", "mine", "dot-fold", "personal"), "personal")
-	write(t, filepath.Join(repo, "work", "mine2", "dot-fold", "work"), "work")
+	write(t, filepath.Join(repo, "nvim", "dot-fold", "editor"), "editor")
 	write(t, filepath.Join(repo, "extras", "config"), "config")
 	write(t, filepath.Join(repo, ".belay", "config.toml"), fmt.Sprintf(`
 [optional.personal]
@@ -251,24 +273,34 @@ when = { os = %q, hostname = %q }
 [optional.work]
 when = { os = %q, hostname = %q }
 
+[optional.nvim]
+when = { hostname = %q }
+[optional.nvim.links]
+"~/.editor.conf" = "extras/config"
+[optional.git]
+when = { os = %q }
+
 [profiles.subset]
 packages = ["nvim"]
 
 [profiles.additive]
 with = ["work"]
-`, runtime.GOOS, host, runtime.GOOS, host+"-other"))
+`, runtime.GOOS, host, runtime.GOOS, host+"-other", host+"-other", runtime.GOOS))
 
 	for _, tt := range []struct {
-		name       string
-		args       []string
-		mine, work bool
+		name                  string
+		args                  []string
+		mine, work, nvim, git bool
 	}{
-		{name: "default", mine: true},
-		{name: "positional subset", args: []string{"nvim"}},
-		{name: "profile subset", args: []string{"-p", "subset"}},
-		{name: "profile with", args: []string{"-p", "additive"}, mine: true, work: true},
+		{name: "default", mine: true, git: true},
+		{name: "positional subset", args: []string{"nvim"}, nvim: true},
+		{name: "profile subset", args: []string{"-p", "subset"}, nvim: true},
+		{name: "profile with", args: []string{"-p", "additive"}, mine: true, work: true, git: true},
+		{name: "names replace profile groups", args: []string{"-p", "additive", "nvim"}, nvim: true},
+		{name: "names keep --with", args: []string{"-p", "additive", "-w", "work", "nvim"}, nvim: true, work: true},
 		{name: "explicit nonmatching group", args: []string{"work"}, work: true},
-		{name: "force all", args: []string{"-w", "all", "nvim"}, mine: true, work: true},
+		{name: "add nonmatching package", args: []string{"-w", "nvim"}, mine: true, nvim: true, git: true},
+		{name: "force all", args: []string{"-w", "all", "nvim"}, mine: true, work: true, nvim: true, git: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append([]string{"-C", repo, "--home", home, "-n"}, tt.args...)...)
@@ -278,10 +310,13 @@ with = ["work"]
 			for target, want := range map[string]bool{
 				"~/.config/mine":   tt.mine,
 				"~/.extra.conf":    tt.mine,
-				"~/.fold/personal": tt.mine, // the nonmatching group still prevents folding ~/.fold
-				"~/.fold/work":     tt.work,
+				"~/.fold/personal": tt.mine, // the nonmatching package still prevents folding ~/.fold
+				"~/.fold/editor":   tt.nvim,
+				"~/.config/mine2":  tt.work,
+				"~/.config/git":    tt.git,
+				"~/.editor.conf":   tt.nvim,
 			} {
-				if got := strings.Contains(out, "+ "+target+"\n"); got != want {
+				if got := strings.Contains(out, "+ "+target+" -> "); got != want {
 					t.Errorf("planned create for %s = %t, want %t; output: %q", target, got, want, out)
 				}
 			}
@@ -327,7 +362,7 @@ packages = ["nvim"]
 				"~/.default.conf": false,
 				"~/.config/mine":  tt.personal,
 			} {
-				if got := strings.Contains(out, "+ "+target+"\n"); got != want {
+				if got := strings.Contains(out, "+ "+target+" -> "); got != want {
 					t.Errorf("planned create for %s = %t, want %t; output: %q", target, got, want, out)
 				}
 			}
@@ -352,7 +387,7 @@ dir = "local-personal"
 
 	// shared concatenates and the local group dir wins.
 	code, out, _ := exec(t, "-C", repo, "--home", home, "-n", "-w", "personal")
-	if code != 1 || !strings.Contains(out, "+ ~/.config/mine3") || strings.Contains(out, "+ ~/.config/mine\n") {
+	if code != 1 || !strings.Contains(out, "+ ~/.config/mine3") || strings.Contains(out, "+ ~/.config/mine -> ") {
 		t.Fatalf("local merge = %d %q", code, out)
 	}
 	if !strings.Contains(out, "+ ~/.config/git/config") {
@@ -409,9 +444,9 @@ func TestLocalRepoKey(t *testing.T) {
 		t.Fatalf("repo key with ~ = %d %q", code, out)
 	}
 
-	// --no-local ignores the repo key: the unrelated cwd has no packages.
+	// --no-local ignores the repo key, leaving no repo to run.
 	code, out, stderr := exec(t, "--home", home, "-n", "--no-local")
-	if code != 0 || strings.Contains(out, "+ ~/.config") {
+	if code != 2 || !strings.Contains(stderr, "no dotfiles repo found") {
 		t.Fatalf("--no-local with repo key = %d %q %q", code, out, stderr)
 	}
 }
@@ -466,7 +501,7 @@ func TestConfigLinkMissingSourceCheck(t *testing.T) {
 func TestAdoptCheck(t *testing.T) {
 	repo, home := setupCLI(t)
 	target := filepath.Join(home, ".config", "nvim")
-	write(t, filepath.Join(target, "init.lua"), "home")
+	write(t, filepath.Join(target, "home.lua"), "home")
 	source := filepath.Join(repo, "nvim", "dot-config", "nvim", "init.lua")
 
 	code, out, _ := exec(t, "-C", repo, "--home", home, "--check", "--adopt")
@@ -480,10 +515,33 @@ func TestAdoptCheck(t *testing.T) {
 	if info, err := os.Lstat(target); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		t.Fatalf("target changed by --check: %v %v", info, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(target, "init.lua")); err != nil || string(data) != "home" {
+	if data, err := os.ReadFile(filepath.Join(target, "home.lua")); err != nil || string(data) != "home" {
 		t.Fatalf("target content changed by --check: %q %v", data, err)
 	}
 	if data, err := os.ReadFile(source); err != nil || string(data) != "vim" {
 		t.Fatalf("repo source changed by --check: %q %v", data, err)
+	}
+}
+
+func TestAdoptSafetyPreview(t *testing.T) {
+	for _, tc := range []struct{ name, file, detail string }{
+		{"template", "demo/dot-demo.tmpl", "template"},
+		{"unversioned", "demo/dot-demo", "dot-demo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, home := setupCLI(t)
+			write(t, filepath.Join(repo, tc.file), "repo")
+			target := filepath.Join(home, ".demo")
+			write(t, target, "home")
+			for _, flags := range [][]string{{"-n"}, {"diff"}} {
+				code, out, stderr := exec(t, append(flags, "-C", repo, "--home", home, "--adopt", "demo")...)
+				if code != 2 || !strings.Contains(out, "! ~/.demo") || !strings.Contains(out, tc.detail) {
+					t.Errorf("%v: exit %d, stdout %q, stderr %q", flags, code, out, stderr)
+				}
+			}
+			if got := readFile(t, target); got != "home" {
+				t.Fatalf("home content changed: %q", got)
+			}
+		})
 	}
 }

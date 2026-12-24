@@ -13,6 +13,7 @@ type jsonAction struct {
 	Target string          `json:"target"`
 	Source string          `json:"source"`
 	Detail string          `json:"detail"`
+	Backup string          `json:"backup,omitempty"`
 }
 
 type jsonSummary struct {
@@ -36,7 +37,7 @@ func deployJSON(stdout io.Writer, fail func(string), roots []string, p *plan.Pla
 		Errors:  []string{},
 	}
 	for _, a := range p.Actions {
-		report.Actions = append(report.Actions, jsonAction{Type: a.Type, Target: a.Target, Source: a.Source, Detail: a.Detail})
+		report.Actions = append(report.Actions, jsonAction{Type: a.Type, Target: a.Target, Source: a.Source, Detail: a.Detail, Backup: a.BackupPath})
 		switch {
 		case a.Changed():
 			report.Summary.Changes++
@@ -46,7 +47,8 @@ func deployJSON(stdout io.Writer, fail func(string), roots []string, p *plan.Pla
 	}
 	if !check {
 		report.Mode = "apply"
-		res := apply.Run(p.Actions, roots)
+		res := apply.Run(p, roots)
+		res.Errors = append(res.Errors, apply.Track(p.Track)...)
 		report.Summary.Applied = res.Applied
 		report.Summary.Errors = len(res.Errors)
 		for _, err := range res.Errors {

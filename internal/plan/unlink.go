@@ -24,18 +24,15 @@ func Unlink(opts Options) (*Plan, error) {
 		opts.Repos[i].With = nil
 		opts.Repos[i].Packages = nil
 	}
-	p, err := newPlanner(opts)
+	p, err := newPlanner(opts, true)
 	if err != nil {
 		return nil, err
 	}
 	s := unlinkScan{
-		planner: p,
-		inventory: linkInventory{
-			l: p.l, owners: p.l.sourceOwners(),
-			dirs: directoryScan{home: p.home, checked: map[string]bool{}},
-		},
+		planner:  p,
+		dirs:     directoryScan{home: p.home, checked: map[string]bool{}},
 		removed:  map[string]bool{},
-		required: p.l.requiredDirs(p.selected),
+		required: p.l.requiredDirs(p.planned, p.selected),
 	}
 	if err := s.scan(); err != nil {
 		return nil, err
@@ -43,15 +40,15 @@ func Unlink(opts Options) (*Plan, error) {
 	if err := s.emptyDirs(); err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: s.actions, Packages: p.l.pkgs}, nil
+	return &Plan{Actions: s.actions, Packages: p.l.pkgs, ownership: p.l.ownership}, nil
 }
 
 type unlinkScan struct {
 	*planner
-	inventory linkInventory
-	actions   []Action
-	removed   map[string]bool
-	required  map[string]bool
+	dirs     directoryScan
+	actions  []Action
+	removed  map[string]bool
+	required map[string]bool
 }
 
 func (s *unlinkScan) scan() error {
@@ -59,7 +56,7 @@ func (s *unlinkScan) scan() error {
 	// directories, but do not recurse through unrelated parts of home.
 	dirs := s.l.inventoryDirs()
 	for dir := range dirs {
-		real, err := s.inventory.dirs.real(dir)
+		real, err := s.dirs.real(dir)
 		if err != nil {
 			return err
 		}
@@ -76,11 +73,14 @@ func (s *unlinkScan) scan() error {
 			}
 		}
 	}
+	seen := map[string]bool{}
 	for _, cl := range s.l.config {
-		if dirs[filepath.Dir(cl.target)] || !s.selected[cl.owner] || cl.target == s.home {
+		target := cl.target
+		if seen[target] || dirs[filepath.Dir(target)] || !s.selected[cl.owner] || target == s.home {
 			continue
 		}
-		if err := s.observeExplicit(cl.target); err != nil {
+		seen[target] = true
+		if err := s.observeExplicit(target); err != nil {
 			return err
 		}
 	}
@@ -89,7 +89,7 @@ func (s *unlinkScan) scan() error {
 }
 
 func (s *unlinkScan) observeExplicit(target string) error {
-	real, err := s.inventory.dirs.real(filepath.Dir(target))
+	real, err := s.dirs.real(filepath.Dir(target))
 	if err != nil || !real {
 		return err
 	}
@@ -111,7 +111,7 @@ func (s *unlinkScan) observe(target string, mode os.FileMode) error {
 	expected := (planned && s.selected[link.pkg]) || s.required[target]
 	switch {
 	case mode&os.ModeSymlink != 0:
-		dest, err := resolveLink(target)
+		dest, err := ReadLinkDestination(target)
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -121,7 +121,7 @@ func (s *unlinkScan) observe(target string, mode os.FileMode) error {
 		if s.selectsLink(target, dest, link) {
 			s.actions = append(s.actions, Action{Type: UnlinkLink, Target: target, Source: dest, Home: s.home})
 			s.removed[target] = true
-		} else if expected && dest != link.source {
+		} else if _, other := s.l.claimant(s.planned, target, dest); expected && !other {
 			s.conflict(target, "symlink does not belong to the selected packages or groups")
 		}
 	case !mode.IsDir() && expected:
@@ -131,16 +131,17 @@ func (s *unlinkScan) observe(target string, mode os.FileMode) error {
 }
 
 func (s *unlinkScan) selectsLink(target, dest string, link linkEntry) bool {
-	if !s.owns(dest) {
+	o, ok := s.l.ownership.linkOwner(target, dest)
+	if !ok {
 		return false
 	}
 	// Explicit links are never attributed to packages merely because their
 	// source is inside a package. A named group owns its exact config links.
 	if link.config {
-		return s.selected[link.pkg] && link.source == dest
+		c, ok := s.l.claimant(s.planned, target, dest)
+		return ok && s.selected[c.pkg]
 	}
-	o, ok := s.inventory.linkOwner(target, dest)
-	return ok && s.selected[o]
+	return s.selected[o]
 }
 
 func (s *unlinkScan) conflict(target, detail string) {

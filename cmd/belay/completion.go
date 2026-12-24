@@ -29,9 +29,6 @@ func cmdCompletion(args []string, stdout io.Writer) error {
 			script = bashCompletion
 		case "fish":
 			script = fishCompletion
-		case "-h", "--help":
-			_, err := io.WriteString(stdout, help+"\n")
-			return err
 		}
 		if script != "" {
 			_, err := io.WriteString(stdout, script)

@@ -1,5 +1,122 @@
 # Changelog
 
+## [0.15.1](https://github.com/sfrieds3/belay/compare/v0.15.0...v0.15.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** make --help easy to scan ([#101](https://github.com/sfrieds3/belay/issues/101)) ([7bc2701](https://github.com/sfrieds3/belay/commit/7bc2701e393bcd61dde03d4a5e786311a89bd75c))
+
+## [0.15.0](https://github.com/sfrieds3/belay/compare/v0.14.0...v0.15.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** Human-readable link actions now show `TARGET -> SOURCE` when a link is created or repointed. Scripts that parse the old target-only display should use the unchanged `--json` output instead.
+
+### Features
+
+* **config:** clarify where links belong and where they point ([#99](https://github.com/sfrieds3/belay/issues/99)) ([490a270](https://github.com/sfrieds3/belay/commit/490a27073948182f2ea4157dc0a4420ec349f430))
+
+## [0.14.0](https://github.com/sfrieds3/belay/compare/v0.13.0...v0.14.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plan:** `belay NAME` no longer deploys the active profile's groups. Add them with `--with GROUP`, or run plain `belay`.
+* **cli:** belay no longer treats the current directory as a repo, and a git root without `.belay/config.toml` or a package is ignored. Name the repo with `-C DIR` or set `repos` in the local config.
+* **cli:** flags a command used to ignore now exit 2, such as `status --check`, `status --adopt` or `render --quiet`; see `belay COMMAND --help` for what each one takes. A command name that follows flags now runs that command, so use `belay -n -- status` to preview a package named `status`.
+* **adopt:** Commit differing repo files before adopting. For template targets, move the home file aside and migrate the intended edits to the template instead.
+* **render:** runs now conflict when git tracks generated output (untrack it with `git rm -r --cached`), when `.belay/.gitignore` is a symlink (replace it with a regular file), and when a generated file was edited (move the change into the template or delete the file).
+* **plan:** `~/.config`, `~/.local`, `~/.ssh`, `~/.gnupg`, `~/Library` and similar parents are never linked whole for a package. An existing whole-directory link there becomes a real directory on the next run. Files apps wrote through the old link stay in the repo, so check `git status` there. To keep one as a single link, move it out of the package and name it in `[links]`.
+* **plan:** a plain `belay` now removes links outside the machine's selection, including optional groups you added earlier with `--with`. Before upgrading, set `profile = "NAME"` in the local config on each machine that uses a profile. Preview with `belay -n`, or keep the links with `--no-prune`. Runs that name packages or use `--with` never remove links, and no longer replace another package's link at the same target; unlink that package first.
+* **plan:** Move conflicting foreign symlinks aside before deploying repo-scoped config links.
+
+### Features
+
+* **cli:** add belay init for first-time setup ([#91](https://github.com/sfrieds3/belay/issues/91)) ([c58e6a3](https://github.com/sfrieds3/belay/commit/c58e6a390061027d0a29580bccf34cf56b7939b1))
+* **cli:** back up conflicting link targets ([#94](https://github.com/sfrieds3/belay/issues/94)) ([e89bf81](https://github.com/sfrieds3/belay/commit/e89bf813108d14fd55e7ae6f83264df3b7254e05))
+* **config:** give profiles one configuration path ([#92](https://github.com/sfrieds3/belay/issues/92)) ([fa4a072](https://github.com/sfrieds3/belay/commit/fa4a07293d78a801a102601f9bcda57818e4d465))
+* **plan:** converge plain deploys on the active selection ([#95](https://github.com/sfrieds3/belay/issues/95)) ([d79e4e3](https://github.com/sfrieds3/belay/commit/d79e4e344b056bad42a5326a6dbb1e4b76b90f00))
+* **plan:** never link well-known parent directories whole ([#87](https://github.com/sfrieds3/belay/issues/87)) ([596ce0f](https://github.com/sfrieds3/belay/commit/596ce0f3cfb328fb0511e4257a602814a52c02ec))
+
+
+### Bug Fixes
+
+* **adopt:** refuse unsafe adoption ([#90](https://github.com/sfrieds3/belay/issues/90)) ([eaeb082](https://github.com/sfrieds3/belay/commit/eaeb0821ffbb48c8b58cf4a0e2c6b0a8ff8c5a9b))
+* **cli:** accept flags anywhere and reject ones a command ignores ([#88](https://github.com/sfrieds3/belay/issues/88)) ([26974f4](https://github.com/sfrieds3/belay/commit/26974f4e08d9aedd94eea739c23584d148d7e432))
+* **cli:** refuse to run without a dotfiles repo ([#86](https://github.com/sfrieds3/belay/issues/86)) ([756382e](https://github.com/sfrieds3/belay/commit/756382e80035dab354f83aff5705ce04170df5c7))
+* **plan:** deploy only the packages named on the command line ([#96](https://github.com/sfrieds3/belay/issues/96)) ([9d025c9](https://github.com/sfrieds3/belay/commit/9d025c9068abdc0ca5a29a4ceb2a9eb40914eec2))
+* **plan:** narrow link ownership to deployable sources ([#93](https://github.com/sfrieds3/belay/issues/93)) ([a5595a9](https://github.com/sfrieds3/belay/commit/a5595a9d9d2c47d31bd4b4bb728537da25d80453))
+* **render:** protect rendered templates from commits and overwrites ([#89](https://github.com/sfrieds3/belay/issues/89)) ([d957b54](https://github.com/sfrieds3/belay/commit/d957b54339c4cf9e65ad0f426bfa6aefd6e95359))
+
+## [0.13.0](https://github.com/sfrieds3/belay/compare/v0.12.0...v0.13.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** support optional top-level packages ([#70](https://github.com/sfrieds3/belay/issues/70)) ([4efd8e0](https://github.com/sfrieds3/belay/commit/4efd8e004d936050ef2fc55f23ad2d99c020337c))
+
+
+### Bug Fixes
+
+* **plan:** preserve folded links during subset runs ([#69](https://github.com/sfrieds3/belay/issues/69)) ([b7ae28b](https://github.com/sfrieds3/belay/commit/b7ae28b5833f914d65d8ca84ce10a740a4dd29b7))
+
+## [0.12.0](https://github.com/sfrieds3/belay/compare/v0.11.0...v0.12.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** allow optional groups to overlap default targets ([#67](https://github.com/sfrieds3/belay/issues/67)) ([7ce270e](https://github.com/sfrieds3/belay/commit/7ce270ede5ecf6e2ca5ed19cbcade9e7aad7414c))
+
+## [0.11.0](https://github.com/sfrieds3/belay/compare/v0.10.0...v0.11.0) (2026-12-18)
+
+
+### Features
+
+* **plan:** allow unselected optional groups to overlap ([#59](https://github.com/sfrieds3/belay/issues/59)) ([09415e7](https://github.com/sfrieds3/belay/commit/09415e70f964096befabad88f40dee7c857b5e6a))
+* **plan:** deploy local links once across repos ([#60](https://github.com/sfrieds3/belay/issues/60)) ([e362feb](https://github.com/sfrieds3/belay/commit/e362feb2c5730508845a93cd16a444df339631a2))
+
+## [0.10.0](https://github.com/sfrieds3/belay/compare/v0.9.0...v0.10.0) (2026-12-17)
+
+
+### Features
+
+* **doctor:** add --no-foreign to hide foreign links ([#62](https://github.com/sfrieds3/belay/issues/62)) ([26751c7](https://github.com/sfrieds3/belay/commit/26751c7a6cf830c18e9ee6ddc42893c920346247))
+
+
+### Bug Fixes
+
+* **cli:** report the installed belay version ([#61](https://github.com/sfrieds3/belay/issues/61)) ([b69ee3e](https://github.com/sfrieds3/belay/commit/b69ee3e49454e06a9f6d366f34fd0408154af44f))
+
+## [0.9.0](https://github.com/sfrieds3/belay/compare/v0.8.0...v0.9.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** add belay diff to show plan changes as content diffs ([#55](https://github.com/sfrieds3/belay/issues/55)) ([ffd8f6f](https://github.com/sfrieds3/belay/commit/ffd8f6f2b30f42ef590c43bf23817c29a78267b0))
+
+
+### Bug Fixes
+
+* **plan:** preserve working links when templates fail to render ([#58](https://github.com/sfrieds3/belay/issues/58)) ([344f4e9](https://github.com/sfrieds3/belay/commit/344f4e9bc6ad3d20894aad374e7e29ac9ec3cb59))
+* **plan:** report a template render error as a conflict on its package ([#57](https://github.com/sfrieds3/belay/issues/57)) ([696c0b7](https://github.com/sfrieds3/belay/commit/696c0b7684058faff18a2c48f41b2a2622dbb20b))
+
+## [0.8.0](https://github.com/sfrieds3/belay/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** add read-only belay doctor ([#53](https://github.com/sfrieds3/belay/issues/53)) ([8e33e17](https://github.com/sfrieds3/belay/commit/8e33e17c584d50aaea109bfadc26f72a5b268285))
+
+## [0.7.0](https://github.com/sfrieds3/belay/compare/v0.6.0...v0.7.0) (2026-12-15)
+
+
+### Features
+
+* **plan:** render .tmpl files into .belay/generated ([#47](https://github.com/sfrieds3/belay/issues/47)) ([af2f692](https://github.com/sfrieds3/belay/commit/af2f69298e0e0fc18ed0876351c889cd504cbf54))
+* **plan:** select ## file alternates per machine ([#45](https://github.com/sfrieds3/belay/issues/45)) ([b7f4ea3](https://github.com/sfrieds3/belay/commit/b7f4ea3b0e5f6d935dcd32d6df5c43b8acb5a2ab))
+
 ## [0.6.0](https://github.com/sfrieds3/belay/compare/v0.5.1...v0.6.0) (2026-12-14)
 
 

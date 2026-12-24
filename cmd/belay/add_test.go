@@ -174,22 +174,22 @@ func TestAddSuggestsSharedParent(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	repo, home := filepath.Join(root, "repo"), filepath.Join(root, "home")
-	write(t, filepath.Join(home, ".config", "demo", "demo.conf"), "demo")
-	write(t, filepath.Join(home, ".config", "unmanaged"), "keep")
+	write(t, filepath.Join(home, ".demo.d", "demo", "demo.conf"), "demo")
+	write(t, filepath.Join(home, ".demo.d", "unmanaged"), "keep")
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	// The only package under ~/.config would link it whole.
-	code, _, stderr := exec(t, "add", "-C", repo, "--home", home, "~/.config/demo", "demo")
-	if code != 2 || !strings.Contains(stderr, `shared = ["~/.config"]`) {
+	// The only package under ~/.demo.d would link it whole.
+	code, _, stderr := exec(t, "add", "-C", repo, "--home", home, "~/.demo.d/demo", "demo")
+	if code != 2 || !strings.Contains(stderr, `shared = ["~/.demo.d"]`) {
 		t.Fatalf("add = %d %q", code, stderr)
 	}
-	write(t, filepath.Join(repo, ".belay", "config.toml"), "shared = [\"~/.config\"]\n")
-	if code, out, stderr := exec(t, "add", "-C", repo, "--home", home, "~/.config/demo", "demo"); code != 0 {
+	write(t, filepath.Join(repo, ".belay", "config.toml"), "shared = [\"~/.demo.d\"]\n")
+	if code, out, stderr := exec(t, "add", "-C", repo, "--home", home, "~/.demo.d/demo", "demo"); code != 0 {
 		t.Fatalf("add with shared = %d (%q %q)", code, out, stderr)
 	}
-	if !isLink(filepath.Join(home, ".config", "demo")) || readFile(t, filepath.Join(home, ".config", "unmanaged")) != "keep" {
+	if !isLink(filepath.Join(home, ".demo.d", "demo")) || readFile(t, filepath.Join(home, ".demo.d", "unmanaged")) != "keep" {
 		t.Fatal("unexpected layout after add")
 	}
 }
@@ -228,5 +228,22 @@ func TestAddRefusesRelativeLinkOut(t *testing.T) {
 	}
 	if readFile(t, filepath.Join(home, ".stuff", "inner")) != "a" {
 		t.Fatal("inner relative link broken by the move")
+	}
+}
+
+func TestAddDoesNotTakeOverMachineWideLinkTarget(t *testing.T) {
+	repoA, repoB, home := setupTwo(t)
+	localConfig(t, "[links]\n'~/.tool' = '~/source'\n")
+	target := filepath.Join(home, ".tool")
+	write(t, target, "keep")
+	code, _, stderr := exec(t, "add", "-C", repoA, "-C", repoB, "--home", home, target, "pa")
+	if code != 2 || !strings.Contains(stderr, "duplicate target ~/.tool") || !strings.Contains(stderr, "local [links]") {
+		t.Fatalf("add collision = %d %q", code, stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(repoA, "pa", "dot-tool")); !os.IsNotExist(err) {
+		t.Fatalf("add should not have moved the target into the repo: %v", err)
+	}
+	if got := readFile(t, target); got != "keep" {
+		t.Errorf("target contents changed: %q", got)
 	}
 }

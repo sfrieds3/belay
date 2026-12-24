@@ -15,7 +15,7 @@ func runStatus(w io.Writer, out painter, fail func(string), opts plan.Options, q
 	}
 	code := 0
 	for _, link := range report.Links {
-		if !quiet || link.Dangling || link.Repo == "" {
+		if !quiet || link.Dangling || !link.Managed() {
 			fmt.Fprintln(w, formatObservedLink(link, opts.Home, out))
 		}
 		if link.Dangling {
@@ -39,7 +39,9 @@ func runStatus(w io.Writer, out painter, fail func(string), opts plan.Options, q
 func formatObservedLink(link plan.ObservedLink, home string, out painter) string {
 	paths := plan.Abbrev(link.Target, home) + " -> " + plan.Abbrev(link.Destination, home)
 	label := out.yellow("foreign")
-	if link.Repo != "" {
+	if link.Local {
+		label = out.green("managed") + " local [links]"
+	} else if link.Repo != "" {
 		pkg := link.Package
 		if pkg == "" {
 			pkg = "(unknown package)"

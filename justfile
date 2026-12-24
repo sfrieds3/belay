@@ -34,3 +34,7 @@ check:
     test -z "$(gofmt -l .)" || (gofmt -l . && false)
     go vet ./...
     go test -race ./...
+
+# Enable the repo's git hooks (conventional commit message check).
+hooks:
+    git config core.hooksPath .githooks

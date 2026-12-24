@@ -6,68 +6,78 @@
 #   belay completion bash > /etc/bash_completion.d/belay
 
 _belay() {
-  local cur prev names flags
+  local cur prev names flags common cmd="" npos=0 literal="" i w
   cur=${COMP_WORDS[COMP_CWORD]}
   prev=${COMP_WORDS[COMP_CWORD-1]}
-  flags="-C --dir --home -p --profile --local-config --no-local -n --check -q --quiet --names --color --version --help"
-  if [[ ${COMP_WORDS[1]} == unlink ]]; then
-    names=$(belay unlink --names 2>/dev/null)
-  else
-    names=$(belay --names 2>/dev/null)
-    flags+=" -w --with --no-prune --adopt"
-  fi
-  [[ ${COMP_WORDS[1]} == status ]] || flags+=" --json"
 
-  case $prev in
-    -C|--dir|--home) COMPREPLY=($(compgen -d -- "$cur")); return ;;
-    --local-config) COMPREPLY=($(compgen -f -- "$cur")); return ;;
-    --color) COMPREPLY=($(compgen -W "auto always never" -- "$cur")); return ;;
-    -w|--with)
-      [[ ${COMP_WORDS[1]} == unlink ]] || COMPREPLY=($(compgen -W "$names all" -- "$cur"))
-      return ;;
-    -p|--profile) return ;;
+  # Flags go anywhere: the command is the first word that is neither a flag nor
+  # a flag's value, and -- ends both. bash splits --flag=value at the =.
+  for (( i = 1; i < COMP_CWORD; i++ )); do
+    w=${COMP_WORDS[i]}
+    if [[ -z $literal ]]; then
+      case $w in
+        --) literal=1; continue ;;
+        -C|--dir|--home|-p|--profile|--local-config|--color|-w|--with)
+          [[ ${COMP_WORDS[i+1]} == = ]] && (( i++ ))
+          (( i++ )); continue ;;
+        -*)
+          [[ ${COMP_WORDS[i+1]} == = ]] && (( i += 2 ))
+          continue ;;
+      esac
+    fi
+    if [[ -z $literal && -z $cmd ]] && (( npos == 0 )) &&
+      [[ " init add completion diff status doctor unlink render vars " == *" $w "* ]]; then
+      cmd=$w
+    else
+      (( npos++ ))
+    fi
+  done
+
+  # Keep in step with the command table in commands.go.
+  common="-C --dir --home -p --profile --local-config --no-local --color --version --help"
+  case $cmd in
+    "") flags="$common -w --with -n --check --no-prune --adopt --backup -q --quiet --json --names" ;;
+    init) flags="-p --profile --local-config -n --check --help" ;;
+    add) flags="$common -n --check -q --quiet" ;;
+    completion) flags="--help" ;;
+    diff) flags="$common -w --with --no-prune --adopt --backup -q --quiet" ;;
+    status) flags="$common -w --with --no-prune -q --quiet" ;;
+    doctor) flags="$common -q --quiet --no-foreign" ;;
+    unlink) flags="$common -n --check -q --quiet --json --names" ;;
+    render) flags="$common -w --with --json --diff" ;;
+    vars) flags="$common --json --show" ;;
   esac
 
-  if (( COMP_CWORD == 1 )); then
+  if [[ -z $literal ]]; then
+    case $prev in
+      -C|--dir|--home) COMPREPLY=($(compgen -d -- "$cur")); return ;;
+      --local-config) COMPREPLY=($(compgen -f -- "$cur")); return ;;
+      --color) COMPREPLY=($(compgen -W "auto always never" -- "$cur")); return ;;
+      -w|--with) COMPREPLY=($(compgen -W "$(belay --names 2>/dev/null) all" -- "$cur")); return ;;
+      -p|--profile) return ;;
+    esac
     if [[ $cur == -* ]]; then
       COMPREPLY=($(compgen -W "$flags" -- "$cur"))
-    else
-      COMPREPLY=($(compgen -W "add completion status unlink $names" -- "$cur"))
-    fi
-    return
-  fi
-
-  if [[ ${COMP_WORDS[1]} == completion ]]; then
-    COMPREPLY=($(compgen -W "zsh bash fish" -- "$cur"))
-    return
-  fi
-
-  if [[ ${COMP_WORDS[1]} == add ]]; then
-    if [[ $cur == -* ]]; then
-      COMPREPLY=($(compgen -W "-C --dir --home -p --profile --local-config --no-local --check --quiet --color --help" -- "$cur"))
       return
     fi
-    local i npos=0
-    for (( i = 2; i < COMP_CWORD; i++ )); do
-      case ${COMP_WORDS[i]} in
-        -C|--dir|--home|-p|--profile|--local-config|--color) (( i++ )) ;;
-        -*) ;;
-        *) (( npos++ )) ;;
-      esac
-    done
-    if (( npos == 0 )); then
-      COMPREPLY=($(compgen -f -- "$cur"))
-    else
-      COMPREPLY=($(compgen -W "$names" -- "$cur"))
-    fi
-    return
   fi
 
-  if [[ $cur == -* ]]; then
-    COMPREPLY=($(compgen -W "$flags" -- "$cur"))
-    return
+  case $cmd in
+    completion) COMPREPLY=($(compgen -W "zsh bash fish" -- "$cur")); return ;;
+    init) COMPREPLY=($(compgen -d -- "$cur")); return ;;
+    doctor|vars) return ;;
+    add)
+      if (( npos == 0 )); then
+        COMPREPLY=($(compgen -f -- "$cur"))
+        return
+      fi
+      names=$(belay --names 2>/dev/null) ;;
+    unlink) names=$(belay unlink --names 2>/dev/null) ;;
+    *) names=$(belay --names 2>/dev/null) ;;
+  esac
+  if [[ -z $cmd && -z $literal ]] && (( npos == 0 )); then
+    names="init add completion diff status doctor unlink render vars $names"
   fi
-
   COMPREPLY=($(compgen -W "$names" -- "$cur"))
 }
 

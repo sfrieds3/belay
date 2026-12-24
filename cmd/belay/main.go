@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 
 	"github.com/sfrieds3/belay/internal/apply"
@@ -17,58 +18,66 @@ import (
 )
 
 // version is set at release time with -X main.version.
-var version = "dev"
+var version string
+
+func reportedVersion(stamped string, info *debug.BuildInfo) string {
+	if stamped != "" {
+		return stamped
+	}
+	if info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "dev"
+}
 
 const usageText = `belay links dotfiles repos into place.
 
-Each top-level directory with a dot-* entry is a package; dot-* entries deploy
-into home with dot- renamed to . at every depth. Directories shared by two or
-more packages become real directories, everything else is linked whole.
-Optional groups (config [optional.NAME]) hold packages one level down and
-deploy when explicitly selected or when 'when' matches the OS or hostname.
-Repo config lives in .belay/config.toml; the local config can add repos,
-scope overrides per repo, and pick a profile.
-
 Usage:
   belay [flags] [PACKAGE|GROUP...]
-  belay status [flags] [PACKAGE|GROUP...]
-  belay unlink [flags] PACKAGE|GROUP...
-  belay add [flags] PATH PACKAGE
-  belay completion (zsh|bash|fish)
+  belay COMMAND [flags] [ARGS...]
 
-Flags:
-  -C, --dir DIR            repo root to run (repeatable; default: the repos in
-                           the local config, else the .belay/config.toml or git
-                           root found by walking up)
-      --home DIR           target home (default: $HOME)
-  -w, --with GROUP         deploy an optional group (repeatable; all = every
-                           group)
-  -p, --profile NAME       active profile (default: the local config's profile)
-      --local-config FILE  local config (default:
-                           $XDG_CONFIG_HOME/belay/config.toml)
-      --no-local           skip the local config
-  -n, --check              dry run: print the plan; exit 1 if anything would
-                           change
-      --no-prune           do not remove stale links
-      --adopt              adopt existing real files and directories into the
-                           repo instead of conflicting
-  -q, --quiet              only print changes and errors
-      --json               print the deploy or unlink plan/result as JSON
-      --names              print package and group names (for completion)
-      --color WHEN         color output: auto, always, never (default auto)
-      --version            print the version
+With no names, belay links what this machine's profile selects and removes
+its other links. With names, it links only those and removes nothing.
 
-Positional names or profile packages replace the default selection.
-Groups from --with or a profile's with list are added to that selection.
-Status reports installed links and deployment issues without changing files.
-Unlink removes links for explicitly named packages or groups. The profile can
-scope repos but does not select packages or groups. Unlink does not accept
---with, --adopt, or --no-prune; use -n to preview removals.
-Add moves one file or directory from home into a package (dot- renamed) and
-links it; see belay add --help.
+Commands:
+  init [DIR]                 record a dotfiles repo in the local config
+  add PATH PACKAGE           move a file from home into a package and link it
+  unlink PACKAGE|GROUP...    remove the links of packages or groups
+  status [PACKAGE|GROUP...]  show installed links and what would change
+  diff [PACKAGE|GROUP...]    show content changes as diffs
+  doctor                     check every package for problems
+  render TARGET|PACKAGE...   print what templates deploy
+  vars                       list template variables
+  completion SHELL           print a completion script (zsh, bash, fish)
 
-Exit codes: 0 ok, 1 changes pending (--check) or drift/broken links (status),
-2 conflicts or errors.
+What to deploy:
+  -C, --dir DIR              use this repo (repeatable)
+  -p, --profile NAME         use this profile for one run
+  -w, --with GROUP           also deploy an optional group (repeatable, or all)
+      --home DIR             deploy into DIR instead of $HOME
+      --local-config FILE    use this local config
+      --no-local             ignore the local config
+
+How to deploy:
+  -n, --check                preview without changing anything
+      --adopt                move existing files into the repo, then link
+      --backup               move existing files aside, then link
+      --no-prune             keep links that would be removed
+
+Output:
+  -q, --quiet                print only changes and errors
+      --json                 print the result as JSON
+      --names                print package and group names
+      --color WHEN           auto, always, or never
+      --version              print the version
+
+Exit codes:
+  0  ok
+  1  changes pending (-n), drift (status), or problems found (doctor)
+  2  conflicts or errors
+
+Run belay COMMAND --help for a command's flags and details.
+To deploy a package named like a command, use --, as in belay -- status.
 `
 
 // stringList is a repeatable string flag.
@@ -84,25 +93,9 @@ func (s *stringList) Set(v string) error {
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	// Handle subcommands before flag parsing.
-	if len(args) > 0 && args[0] == "completion" {
-		if err := cmdCompletion(args[1:], stdout); err != nil {
-			fmt.Fprintf(stderr, "belay: %v\n", err)
-			return 2
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "add" {
-		return cmdAdd(args[1:], stdout, stderr)
-	}
-
-	var command string
-	if len(args) > 0 && (args[0] == "status" || args[0] == "unlink") {
-		command, args = args[0], args[1:]
-	}
 	fs := flag.NewFlagSet("belay", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprint(stderr, usageText) }
+	fs.Usage = func() {} // printed below, once the command is known
 
 	var (
 		dirs        stringList
@@ -111,52 +104,90 @@ func run(args []string, stdout, stderr io.Writer) int {
 		profile     string
 		localConfig string
 		noLocal     bool
+		noForeign   bool
 		check       bool
 		noPrune     bool
 		adopt       bool
+		backup      bool
 		quiet       bool
 		jsonOutput  bool
 		namesOnly   bool
 		showVer     bool
 		color       string
 	)
-	fs.Var(&dirs, "C", "repo root")
-	fs.Var(&dirs, "dir", "repo root")
-	fs.StringVar(&home, "home", "", "target home")
-	if command != "unlink" {
-		fs.Var(&with, "w", "deploy an optional group")
-		fs.Var(&with, "with", "deploy an optional group")
-		fs.BoolVar(&noPrune, "no-prune", false, "skip pruning")
-		fs.BoolVar(&adopt, "adopt", false, "adopt existing targets into the repo")
-	}
-	fs.StringVar(&profile, "p", "", "active profile")
-	fs.StringVar(&profile, "profile", "", "active profile")
-	fs.StringVar(&localConfig, "local-config", "", "local config file")
-	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
+	// Every flag is registered for every command; the command table in
+	// commands.go says which ones each command accepts.
+	fs.Var(&dirs, "C", "use the repo at `DIR` (repeatable)")
+	fs.Var(&dirs, "dir", "use the repo at `DIR` (repeatable)")
+	fs.StringVar(&home, "home", "", "deploy into `DIR` instead of $HOME")
+	fs.Var(&with, "w", "also deploy an optional `GROUP` (repeatable, or all)")
+	fs.Var(&with, "with", "also deploy an optional `GROUP` (repeatable, or all)")
+	fs.BoolVar(&noPrune, "no-prune", false, "keep links that would be removed")
+	fs.BoolVar(&adopt, "adopt", false, "move existing files into the repo, then link")
+	fs.BoolVar(&backup, "backup", false, "move existing files aside, then link")
+	fs.StringVar(&profile, "p", "", "select profile `NAME`")
+	fs.StringVar(&profile, "profile", "", "select profile `NAME`")
+	fs.StringVar(&localConfig, "local-config", "", "use `FILE` as the local config")
+	fs.BoolVar(&noLocal, "no-local", false, "ignore the local config")
+	fs.BoolVar(&noForeign, "no-foreign", false, "hide foreign links")
 	fs.BoolVar(&check, "n", false, "dry run")
-	fs.BoolVar(&check, "check", false, "dry run")
-	fs.BoolVar(&quiet, "q", false, "quiet")
-	fs.BoolVar(&quiet, "quiet", false, "quiet")
-	fs.BoolVar(&jsonOutput, "json", false, "print the deploy or unlink plan/result as JSON")
+	fs.BoolVar(&check, "check", false, "preview without changing anything")
+	fs.BoolVar(&jsonOutput, "json", false, "print the result as JSON")
 	fs.BoolVar(&namesOnly, "names", false, "print package and group names")
-	fs.StringVar(&color, "color", string(colorAuto), "color output: auto, always, never")
-	fs.BoolVar(&showVer, "version", false, "print version")
+	fs.BoolVar(&quiet, "q", false, "quiet")
+	fs.BoolVar(&quiet, "quiet", false, "print only changes and errors")
+	fs.StringVar(&color, "color", string(colorAuto), "color output `WHEN`: auto, always, or never")
+	fs.BoolVar(&showVer, "version", false, "print the version")
+	var diffOutput, showValues bool
+	fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
+	fs.BoolVar(&showValues, "show", false, "show values (they may be secrets)")
 
-	if command == "unlink" {
-		args = interspersed(fs, args)
-	}
-	if err := fs.Parse(args); err != nil {
+	cmd, args, err := parseArgs(fs, args)
+	if err != nil {
+		printHelp(stderr, fs, cmd)
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if jsonOutput && (command == "status" || namesOnly || showVer) {
-		fmt.Fprintln(stderr, "belay: --json is only for deploy or unlink, not status, --names, or --version")
+	command := cmd.name
+	if name := rejectedFlag(fs, cmd); name != "" {
+		label := command
+		if label == "" {
+			label = "deploy"
+		}
+		fmt.Fprintf(stderr, "belay: %s does not accept %s (see %s --help)\n", label, name, strings.TrimSpace("belay "+command))
+		return 2
+	}
+	if command == "init" {
+		if len(args) > 1 {
+			printHelp(stderr, fs, cmd)
+			return 2
+		}
+		return cmdInit(args, profile, localConfig, check, stdout, stderr)
+	}
+	if command == "completion" {
+		if err := cmdCompletion(args, stdout); err != nil {
+			fmt.Fprintf(stderr, "belay: %v\n", err)
+			return 2
+		}
+		return 0
+	}
+	if jsonOutput && (namesOnly || showVer) {
+		fmt.Fprintln(stderr, "belay: --json cannot be combined with --names or --version")
+		return 2
+	}
+	if jsonOutput && diffOutput {
+		fmt.Fprintln(stderr, "belay: --diff cannot be combined with --json")
+		return 2
+	}
+	if adopt && backup {
+		fmt.Fprintln(stderr, "belay: --adopt and --backup are mutually exclusive")
 		return 2
 	}
 	if showVer {
-		fmt.Fprintf(stdout, "belay %s\n", version)
+		info, _ := debug.ReadBuildInfo()
+		fmt.Fprintf(stdout, "belay %s\n", reportedVersion(version, info))
 		return 0
 	}
 	mode := colorMode(color)
@@ -169,47 +200,57 @@ func run(args []string, stdout, stderr io.Writer) int {
 	out := newPainter(stdout, mode)
 	errs := newPainter(stderr, mode)
 	fail := func(msg string) { fmt.Fprintln(stderr, errs.red("belay: "+msg)) }
-	if command == "unlink" && !namesOnly && fs.NArg() == 0 {
+	if command == "add" {
+		if len(args) != 2 {
+			printHelp(stderr, fs, cmd)
+			return 2
+		}
+		return cmdAdd(args[0], args[1], addOptions{
+			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, check: check, quiet: quiet,
+		}, stdout, stderr, out, errs)
+	}
+	if command == "doctor" {
+		return runDoctor(args, stdout, out, fail, configWarnings(stderr), doctorOptions{
+			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, noForeign: noForeign, quiet: quiet,
+		})
+	}
+	if command == "unlink" && !namesOnly && len(args) == 0 {
 		fail("unlink requires at least one package or optional group")
 		return 2
 	}
 
 	var local *manifest.Config
-	var err error
+	localPath := localConfigPath(localConfig)
+	var warningOutput io.Writer
+	if !namesOnly {
+		warningOutput = stderr
+	}
+	warn := configWarnings(warningOutput)
 	if !noLocal {
-		if local, err = manifest.LoadLocal(localConfigPath(localConfig)); err != nil {
+		if local, err = manifest.LoadLocal(localPath); err != nil {
 			fail(err.Error())
 			return 2
 		}
 	}
-	active := profile
-	if active == "" && local != nil {
-		active = local.Profile
-	}
-	// Config paths (~ in repos/projects) always mean the user's home, never
-	// the deployment --home.
-	cfgHome := os.Getenv("HOME")
-	if cfgHome != "" {
-		if abs, err := filepath.Abs(cfgHome); err == nil {
-			cfgHome = abs
-		}
-	}
-	roots, err := repoRoots(dirs, local, active, cfgHome)
+	warn(local)
+	active := chooseProfile(profile, localPath, local)
+	cfgHome := configHome()
+	roots, err := repoRoots(dirs, local, active.name, cfgHome, targetHome(home), nil)
 	if err != nil {
 		fail(err.Error())
 		return 2
 	}
-	if len(roots) > 1 && hasLinks(local) {
-		fail("local [links] must be scoped per repo with [projects] when running multiple repos")
+	if len(roots) > 1 && hasGroupLinks(local) {
+		fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
 		return 2
 	}
-	runs, err := repoRuns(roots, local, active, cfgHome)
+	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
 	if err != nil {
 		fail(err.Error())
 		return 2
 	}
-	if active != "" && !profileDefined(active, local, runs) {
-		fail(fmt.Sprintf("unknown profile %q", active))
+	if err := active.validate(local, runs, len(dirs) > 0); err != nil {
+		fail(err.Error())
 		return 2
 	}
 	if namesOnly {
@@ -235,15 +276,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	specs := make([]plan.RepoSpec, len(runs))
-	for i, r := range runs {
-		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
+	vars, err := loadVars(roots, localConfig, noLocal)
+	if err != nil {
+		fail(err.Error())
+		return 2
 	}
-	opts := plan.Options{Repos: specs, Home: home, With: with, Packages: fs.Args(), NoPrune: noPrune, Adopt: adopt}
+	positional := args
+	if command == "render" || command == "vars" {
+		// Their arguments name targets or packages to print, not a selection.
+		positional = nil
+	}
+	opts := plan.Options{
+		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), Vars: vars,
+		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Backup: backup,
+		// A missing inherited profile must not turn defaults into a new selection.
+		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),
+	}
 	build := plan.Build
 	switch command {
+	case "diff":
+		return cmdDiff(stdout, out, fail, opts, home, quiet)
 	case "status":
 		return runStatus(stdout, out, fail, opts, quiet)
+	case "render":
+		if err := cmdRender(stdout, opts, home, args, diffOutput, jsonOutput); err != nil {
+			fail(err.Error())
+			return 2
+		}
+		return 0
+	case "vars":
+		if err := cmdVars(stdout, vars, showValues, jsonOutput); err != nil {
+			fail(err.Error())
+			return 2
+		}
+		return 0
 	case "unlink":
 		build = plan.Unlink
 	}
@@ -283,7 +349,8 @@ func deploy(stdout, stderr io.Writer, out, errs painter, home string, roots []st
 		}
 	}
 
-	res := apply.Run(p.Actions, roots)
+	res := apply.Run(p, roots)
+	res.Errors = append(res.Errors, apply.Track(p.Track)...)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}
@@ -323,13 +390,10 @@ func localConfigPath(flagValue string) string {
 	return filepath.Join(os.Getenv("HOME"), ".config", "belay", "config.toml")
 }
 
-// resolve finds the repo root: the flag, else the nearest .belay/config.toml
-// walking up, else the local config repo key, else the git toplevel, else the
-// current directory.
-func resolve(dir string, local *manifest.Config) (string, error) {
-	if dir != "" {
-		return filepath.Abs(dir)
-	}
+// resolve finds the repo root when none is configured: the nearest
+// .belay/config.toml walking up, else the local config repo key, else the git
+// toplevel if it holds packages. The current directory is never a fallback.
+func resolve(local *manifest.Config) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -338,12 +402,22 @@ func resolve(dir string, local *manifest.Config) (string, error) {
 		return found, nil
 	}
 	if local != nil && local.Repo != "" {
-		return filepath.Abs(manifest.ExpandHome(local.Repo, ""))
+		return local.Repo, nil
 	}
+	const hint = "name one with -C DIR, or record one with belay init DIR"
 	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, ".git")) }); found != "" {
+		// A git project without packages is not a dotfiles repo: running it
+		// would prune the links that point into it.
+		pkgs, err := plan.Discover(found, manifest.Default())
+		if err != nil {
+			return "", err
+		}
+		if len(pkgs) == 0 {
+			return "", fmt.Errorf("no dotfiles repo found (%s has no %s and no packages); %s", found, manifest.RepoConfigRel, hint)
+		}
 		return found, nil
 	}
-	return cwd, nil
+	return "", fmt.Errorf("no dotfiles repo found; %s", hint)
 }
 
 func walkUp(dir string, match func(string) bool) string {
@@ -368,9 +442,9 @@ func formatAction(a plan.Action, home string, p painter) string {
 	switch a.Type {
 	case plan.Create:
 		symbol = "+"
-	case plan.Relink, plan.Migrate, plan.Replace:
+	case plan.Relink, plan.Migrate, plan.Replace, plan.Render:
 		symbol = "~"
-	case plan.Adopt:
+	case plan.Adopt, plan.Backup:
 		symbol = ">"
 	case plan.Prune, plan.UnlinkLink, plan.RemoveDir:
 		symbol = "-"
@@ -382,6 +456,12 @@ func formatAction(a plan.Action, home string, p painter) string {
 		symbol = string(a.Type)
 	}
 	line := p.marker(symbol) + " " + target
+	switch a.Type {
+	case plan.Create, plan.Relink, plan.Replace, plan.Adopt, plan.Backup:
+		if a.Source != "" {
+			line += " -> " + plan.Abbrev(a.Source, home)
+		}
+	}
 	if a.Detail != "" {
 		line += " " + p.dim("("+a.Detail+")")
 	}

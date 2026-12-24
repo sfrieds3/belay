@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,111 +12,53 @@ import (
 	"github.com/sfrieds3/belay/internal/plan"
 )
 
-const addUsageText = `belay add moves one existing file or directory into a package and links it.
-
-Usage:
-  belay add [flags] PATH PACKAGE
-
-PATH must be inside home and start with a dot entry (~/.foo, ~/.config/foo).
-It moves to PACKAGE/dot-foo or PACKAGE/dot-config/foo, creating the package if
-needed, and the package is then deployed (like belay PACKAGE, without pruning).
-Nothing moves if that plan has a conflict.
-
-Flags:
-  -C, --dir DIR            repo to add to (default: the repo that has PACKAGE,
-                           else the only repo of the run)
-      --home DIR           target home (default: $HOME)
-  -p, --profile NAME       active profile (default: the local config's profile)
-      --local-config FILE  local config
-      --no-local           skip the local config
-  -n, --check              dry run: print the plan; exit 1 if anything would
-                           change
-  -q, --quiet              only print changes and errors
-      --color WHEN         color output: auto, always, never (default auto)
-`
+// addOptions holds the flags belay add accepts.
+type addOptions struct {
+	dirs                       []string
+	home, localConfig, profile string
+	noLocal, check, quiet      bool
+}
 
 // cmdAdd handles `belay add PATH PACKAGE`.
-func cmdAdd(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("belay add", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprint(stderr, addUsageText) }
-	var (
-		dirs        stringList
-		home        string
-		profile     string
-		localConfig string
-		noLocal     bool
-		check       bool
-		quiet       bool
-		color       string
-	)
-	fs.Var(&dirs, "C", "repo root")
-	fs.Var(&dirs, "dir", "repo root")
-	fs.StringVar(&home, "home", "", "target home")
-	fs.StringVar(&profile, "p", "", "active profile")
-	fs.StringVar(&profile, "profile", "", "active profile")
-	fs.StringVar(&localConfig, "local-config", "", "local config file")
-	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
-	fs.BoolVar(&check, "n", false, "dry run")
-	fs.BoolVar(&check, "check", false, "dry run")
-	fs.BoolVar(&quiet, "q", false, "quiet")
-	fs.BoolVar(&quiet, "quiet", false, "quiet")
-	fs.StringVar(&color, "color", string(colorAuto), "color output: auto, always, never")
-	if err := fs.Parse(interspersed(fs, args)); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
-	}
-	mode := colorMode(color)
-	switch mode {
-	case colorAuto, colorAlways, colorNever:
-	default:
-		fmt.Fprintf(stderr, "belay: invalid --color %q (want auto, always, or never)\n", color)
-		return 2
-	}
-	out := newPainter(stdout, mode)
-	errs := newPainter(stderr, mode)
+func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, errs painter) int {
+	dirs, home, profile, localConfig := opts.dirs, opts.home, opts.profile, opts.localConfig
+	noLocal, check, quiet := opts.noLocal, opts.check, opts.quiet
 	fail := func(msg string) int {
 		fmt.Fprintln(stderr, errs.red("belay: "+msg))
 		return 2
 	}
-	if fs.NArg() != 2 {
-		fs.Usage()
-		return 2
-	}
-	path, pkg := fs.Arg(0), fs.Arg(1)
 	if err := checkPackageName(pkg); err != nil {
 		return fail(err.Error())
 	}
 
 	var local *manifest.Config
 	var err error
+	localPath := localConfigPath(localConfig)
+	warn := configWarnings(stderr)
 	if !noLocal {
-		if local, err = manifest.LoadLocal(localConfigPath(localConfig)); err != nil {
+		if local, err = manifest.LoadLocal(localPath); err != nil {
 			return fail(err.Error())
 		}
 	}
-	active := profile
-	if active == "" && local != nil {
-		active = local.Profile
+	warn(local)
+	active := chooseProfile(profile, localPath, local)
+	cfgHome := configHome()
+	roots, err := repoRoots(dirs, local, active.name, cfgHome, targetHome(home), nil)
+	if err != nil {
+		return fail(err.Error())
 	}
-	cfgHome := os.Getenv("HOME")
-	if cfgHome != "" {
-		if abs, err := filepath.Abs(cfgHome); err == nil {
-			cfgHome = abs
+	if len(roots) > 1 && hasGroupLinks(local) {
+		return fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
+	}
+	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
+	if err != nil {
+		return fail(err.Error())
+	}
+	// Add uses the profile to resolve repos, not to select packages.
+	if profile != "" {
+		if err := active.validate(local, runs, len(dirs) > 0); err != nil {
+			return fail(err.Error())
 		}
-	}
-	roots, err := repoRoots(dirs, local, active, cfgHome)
-	if err != nil {
-		return fail(err.Error())
-	}
-	if len(roots) > 1 && hasLinks(local) {
-		return fail("local [links] must be scoped per repo with [projects] when running multiple repos")
-	}
-	runs, err := repoRuns(roots, local, active, cfgHome)
-	if err != nil {
-		return fail(err.Error())
 	}
 	if home == "" {
 		home = os.Getenv("HOME")
@@ -155,12 +95,19 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config}
 	}
+	vars, err := loadVars(roots, localConfig, noLocal)
+	if err != nil {
+		return fail(err.Error())
+	}
 	p, err := plan.Build(plan.Options{
-		Repos:    specs,
-		Home:     home,
-		Packages: []string{pkg},
-		NoPrune:  true,
-		Pending:  &plan.Pending{Target: target, Source: source},
+		Repos:       specs,
+		Home:        home,
+		LocalLinks:  localLinks(local),
+		LocalShared: explicitRepoShared(dirs, local),
+		Packages:    []string{pkg},
+		NoPrune:     true,
+		Pending:     &plan.Pending{Target: target, Source: source},
+		Vars:        vars,
 	})
 	if err != nil {
 		return fail(err.Error())
@@ -185,7 +132,7 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	res := apply.Run(p.Actions, roots)
+	res := apply.Run(p, roots)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}
@@ -197,41 +144,6 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
-}
-
-// interspersed moves flags after the positional arguments to the front, so
-// `belay add ~/.foo foo -n` works like `belay add -n ~/.foo foo`. Unlink
-// also accepts flags on either side of the positional arguments.
-func interspersed(fs *flag.FlagSet, args []string) []string {
-	var flags, rest []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			rest = append(rest, args[i+1:]...)
-			break
-		}
-		if !strings.HasPrefix(a, "-") || a == "-" {
-			rest = append(rest, a)
-			continue
-		}
-		flags = append(flags, a)
-		name := strings.TrimLeft(a, "-")
-		if strings.Contains(name, "=") {
-			continue
-		}
-		f := fs.Lookup(name)
-		if f == nil {
-			continue
-		}
-		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
-			continue
-		}
-		if i+1 < len(args) {
-			i++
-			flags = append(flags, args[i])
-		}
-	}
-	return append(append(flags, "--"), rest...)
 }
 
 // checkPackageName rejects names that cannot be a top-level package directory.

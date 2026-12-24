@@ -9,25 +9,57 @@ them, and `cmd/belay` is the CLI.
 - `just build` builds `bin/belay`; `just install` puts it on `PATH`.
 - `just check` runs gofmt, vet, and the race tests. Run it before claiming a
   change works.
+- Commit messages are conventional commits (`type(scope): description`);
+  `just hooks` enables the local commit-msg check.
 - Flag or config changes usually need three places kept in step: the usage text
-  and README, the completion scripts in `cmd/belay`, and tests.
+  and README, the completion scripts in `cmd/belay`, and tests. A flag is registered once in
+  `run` and listed under each command that takes it in `cmd/belay/commands.go`.
 
 ## Invariants
 
 - The plan is stateless: derive everything from the repos and the filesystem,
   never from a state file.
-- A link is ours only when it resolves lexically inside one of the run's repo
-  roots. Never touch a real file/directory or a foreign symlink; report a
-  conflict.
+- A repo is always named or recognized: `-C`, the local config, a
+  `.belay/config.toml`, or a git root with packages. Never the current
+  directory, and never the target home or a parent of it.
+- A link into a repo in the run is ours only when its destination is deployable
+  or dangling. Resolve repo and destination aliases without following the target
+  symlink itself. External sources are owned only at exact configured targets.
+  Never take over a real file/directory or a foreign symlink; report a conflict
+  unless an explicit override applies. `--adopt` never moves data into template
+  output or replaces differing repo content that is not clean and committed.
+  `--backup` moves occupied link targets aside without overwriting any entry,
+  including during rollback.
 - Folding is computed across every package of every repo in the run, selected
   or not, so a subset run (`belay nvim`) produces the same layout as a full run
   of the same repo set. Different repo sets can fold differently.
+- The parents listed in `internal/plan/parents.go` (`~/.config`, `~/.ssh`,
+  ...) are never linked whole for a package. The list is constant and applies
+  only to directories already in the layout.
 - A `##` alternate selects by machine (host > os > plain), never by package
   selection, so folding stays deterministic. A directory holding any alternate
-  is always real, even when no variant matches.
+  or `.tmpl` template is always real, even when nothing is selected.
+- Templates render deterministically from the repo and the machine into
+  `<package>/.belay/generated/`, which belay owns and rewrites. Only apply
+  writes there; `-n`, `status`, and `render` must not. An edit to generated
+  output is a conflict, detected from digests in extended attributes (see
+  `internal/digest`), never a state file; read-only commands don't write them.
+  Output git tracks is never rewritten.
 - A target has one owner. Duplicate targets are errors that name both owners.
-- Pruning only removes our links that the full plan would not place, so a
-  single-repo run never prunes another repo's links.
+  An optional group may share a leaf target (file or config link) with a
+  repo default owner or a different optional group, even across repos.
+  Selecting both claimants is a duplicate-target error unless a top-level
+  local `[links]` entry overrides the repo config links at that target. An
+  override never masks a package file. Retain shadowed configured sources
+  for ownership checks at that exact target.
+- Plain deploys prune owned links outside the current selection, never links
+  from repos outside the run. CLI names, `--with`, and profile `packages`
+  narrow deployment without pruning the narrowed scope. Inventory checks only
+  direct entries in home, known layout directories, and marked directories;
+  it never descends through symlinks.
+- The local config belongs to the user. `belay init` is the only writer: it
+  creates the file or adds top-level keys above its contents, and prints the
+  edit when that would mean changing a line.
 
 ## Helping users configure
 

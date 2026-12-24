@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,14 +12,14 @@ func TestCompletionScripts(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("completion %s = %d, want 0 (stderr=%q)", shell, code, stderr)
 		}
-		jsonFlag := "--json"
+		jsonFlag, backupFlag := "--json", "--backup"
 		if shell == "fish" {
-			jsonFlag = "-l json"
+			jsonFlag, backupFlag = "-l json", "-l backup"
 		}
 		if !strings.Contains(out, jsonFlag) {
 			t.Errorf("completion %s missing --json", shell)
 		}
-		for _, want := range []string{"belay --names", "belay unlink --names", "status"} {
+		for _, want := range []string{backupFlag, "belay --names", "belay unlink --names", "status", "doctor", "init"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("completion %s missing %q", shell, want)
 			}
@@ -49,6 +50,7 @@ func TestNames(t *testing.T) {
 
 func TestNamesWithoutHome(t *testing.T) {
 	repo, _ := setupCLI(t)
+	write(t, filepath.Join(repo, ".belay", "config.toml"), "[optional.personal]\n[optional.work]\n[optional.nvim]\n")
 	t.Setenv("HOME", "")
 
 	for _, command := range [][]string{nil, {"unlink"}} {

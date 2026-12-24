@@ -2,8 +2,10 @@ package plan
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -25,6 +27,8 @@ const (
 	// Adopt moves an existing real file or directory into the link source,
 	// then creates the link.
 	Adopt ActionType = "adopt"
+	// Backup moves an occupied target aside before creating the link.
+	Backup ActionType = "backup"
 	// Prune removes one of our symlinks that is dangling or no longer planned.
 	Prune ActionType = "prune"
 	// UnlinkLink removes a selected package or group symlink.
@@ -36,21 +40,44 @@ const (
 	// Missing is a config link whose source does not exist. It changes
 	// nothing and is not an error.
 	Missing ActionType = "missing"
+	// Render syncs a package's generated directory to its rendered
+	// templates. Target is the directory and Files the desired content.
+	Render ActionType = "render"
 )
+
+// RenderFile is one file a Render action writes: its content and permission
+// bits, taken from the template.
+type RenderFile struct {
+	Content []byte
+	Mode    fs.FileMode
+}
 
 // Action is one planned filesystem change.
 type Action struct {
-	Type   ActionType
-	Target string
-	Source string
-	Detail string
-	Home   string // trusted home root for unlink actions
+	Type         ActionType
+	Target       string
+	Source       string
+	Detail       string
+	Home         string            // trusted home root for removal actions
+	Previous     string            // observed destination of a link being replaced or removed
+	ReplaceLinks map[string]string // observed links approved for re-folding
+	cleanup      []string          // destinations of links that disappear during a layout change
+	// Mode is the permission bits of a directory a Create or Migrate makes;
+	// zero means the default.
+	Mode fs.FileMode
+	// BackupPath is the destination of the displaced entry for a Backup action.
+	BackupPath string
+	// RenderFailed distinguishes a failed render from a placement conflict.
+	RenderFailed bool
+	// Files is a Render action's desired directory content, keyed by path
+	// relative to Target. It is never serialized.
+	Files map[string]RenderFile
 }
 
 // Changed reports whether applying the action modifies the filesystem.
 func (a Action) Changed() bool {
 	switch a.Type {
-	case Create, Relink, Migrate, Replace, Adopt, Prune, UnlinkLink, RemoveDir:
+	case Create, Relink, Migrate, Replace, Adopt, Backup, Prune, UnlinkLink, RemoveDir, Render:
 		return true
 	}
 	return false
@@ -65,26 +92,44 @@ type Options struct {
 	// them, so they must share one home.
 	Repos []RepoSpec
 	Home  string
+	// LocalLinks are machine-wide target -> source placements, independent of
+	// repo roots. They override repo config links at the same target. Both
+	// sides must be absolute or relative to home via ~/.
+	LocalLinks map[string]string
+	// LocalShared keeps matching machine-wide shared entries on explicit repo
+	// runs. Unmatched entries may refer to repos not included in the run.
+	LocalShared []string
 	// With and Packages are command-line selections applied to every repo.
 	// Packages overrides any per-repo profile packages.
 	With     []string
 	Packages []string
 	// NoPrune keeps stale links in place.
 	NoPrune bool
+	// Converge permits pruning links outside a complete, resolved selection.
+	Converge bool
 	// Adopt moves existing real files and directories into their link
 	// sources instead of reporting a conflict.
 	Adopt bool
+	// Backup preserves conflicting link targets beside their original paths.
+	Backup bool
 	// Pending is a real target about to be added to the repo: the plan reads
 	// its source as already holding the target's contents and adopts the
 	// target (and any real entries below it) instead of conflicting.
 	Pending *Pending
+	// Vars are the merged template variable sets (.Vars in a template).
+	Vars map[string]map[string]any
 }
 
 // Plan is an ordered set of actions.
 type Plan struct {
-	Actions []Action
+	ownership ownership
+	selection selectionPolicy
+	Actions   []Action
 	// Packages is the discovered package list, for callers that report on it.
 	Packages []Package
+	// Track lists generated directories that are up to date but lack digest
+	// records. Applying them changes no content, so they are not Actions.
+	Track []Action
 }
 
 // HasConflicts reports whether any action is a conflict.
@@ -114,7 +159,7 @@ func Names(repo string, cfg *manifest.Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkgs, err := discover(nil, repo, cfg.Optional)
+	pkgs, err := discover(nil, repo, cfg.Optional, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +171,7 @@ func Names(repo string, cfg *manifest.Config) ([]string, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	return names, nil
+	return slices.Compact(names), nil
 }
 
 // Discover returns the repo's packages, sorted by name.
@@ -135,23 +180,33 @@ func Discover(repo string, cfg *manifest.Config) ([]Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	return discover(nil, repo, cfg.Optional)
+	return discover(nil, repo, cfg.Optional, nil)
 }
 
 // Build computes the plan for the selected packages of every repo.
 func Build(opts Options) (*Plan, error) {
-	p, err := newPlanner(opts)
+	p, actions, err := deployment(opts)
 	if err != nil {
 		return nil, err
 	}
-	actions, err := p.actions()
-	if err != nil {
-		return nil, err
-	}
-	return &Plan{Actions: actions, Packages: p.l.pkgs}, nil
+	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership, selection: p.selectionPolicy, Track: p.track}, nil
 }
 
-func newPlanner(opts Options) (*planner, error) {
+func deployment(opts Options) (*planner, []Action, error) {
+	p, err := newPlanner(opts, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	actions, err := p.actions()
+	return p, actions, err
+}
+
+// newPlanner builds the layout and selection. lenient lets selected claimants
+// of one contested target coexist, for removal-only and read-only checks.
+func newPlanner(opts Options, lenient bool) (*planner, error) {
+	if opts.Adopt && opts.Backup {
+		return nil, fmt.Errorf("--adopt and --backup are mutually exclusive")
+	}
 	if len(opts.Repos) == 0 {
 		return nil, fmt.Errorf("at least one repo is required")
 	}
@@ -178,7 +233,8 @@ func newPlanner(opts Options) (*planner, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := buildLayout(repos, home, newOverlay(opts.Pending))
+	opts.Repos, opts.Home = repos, home
+	l, err := buildLayout(opts, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -189,28 +245,41 @@ func newPlanner(opts Options) (*planner, error) {
 	if len(opts.Packages) == 0 {
 		l.selectAutomaticGroups(repos, selected)
 	}
+	return plannerFor(l, selected, opts, lenient)
+}
+
+func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) (*planner, error) {
+	planned, err := l.plannedFor(selected, lenient)
+	if err != nil {
+		return nil, err
+	}
+	narrow := map[int]bool{}
+	for i, repo := range opts.Repos {
+		if len(repo.Packages) > 0 {
+			narrow[i] = true
+		}
+	}
 	return &planner{
-		l:         l,
-		home:      home,
-		repos:     l.repos,
-		selected:  selected,
-		planned:   l.links,
-		migrating: map[string]bool{},
-		blocked:   map[string]bool{},
-		replacing: map[string]bool{},
-		adopting:  map[string]bool{},
-		adopt:     opts.Adopt,
-		noPrune:   opts.NoPrune,
-		pending:   opts.Pending,
-		skipPrune: map[string]bool{},
+		l:               l,
+		home:            l.home,
+		selectionPolicy: selectionPolicy{selected: selected, additive: !opts.Converge, narrow: narrow},
+		planned:         planned,
+		migrating:       map[string]bool{},
+		blocked:         map[string]bool{},
+		replacing:       map[string]bool{},
+		adopting:        map[string]bool{},
+		adopt:           opts.Adopt,
+		backup:          opts.Backup,
+		noPrune:         opts.NoPrune,
+		pending:         opts.Pending,
+		skipPrune:       map[string]bool{},
 	}, nil
 }
 
 type planner struct {
-	l        *layout
-	home     string
-	repos    []string
-	selected map[owner]bool
+	l    *layout
+	home string
+	selectionPolicy
 
 	planned   map[string]linkEntry
 	migrating map[string]bool
@@ -218,14 +287,44 @@ type planner struct {
 	replacing map[string]bool
 	adopting  map[string]bool
 	adopt     bool
+	backup    bool
 	noPrune   bool
 	pending   *Pending
 	skipPrune map[string]bool
+	track     []Action
 }
 
 func (p *planner) actions() ([]Action, error) {
+	renderActions, err := p.renderActions()
+	if err != nil {
+		return nil, err
+	}
+	plans, err := p.placementActions()
+	if err != nil {
+		return nil, err
+	}
+	// A package whose templates failed to render contributes a conflict instead
+	// of a generated tree, so nothing may link into it this run.
+	failed := map[string]bool{}
+	for _, a := range renderActions {
+		if a.RenderFailed {
+			failed[filepath.Join(a.Source, generatedDir)] = true
+		}
+	}
+	actions := append(renderActions, deferFailedPlacements(plans, failed)...)
+	if !p.noPrune && !p.additive {
+		pruned, err := p.prune(failed)
+		if err != nil {
+			return nil, err
+		}
+		actions = append(actions, pruned...)
+	}
+	return actions, nil
+}
+
+func (p *planner) placementActions() ([]Action, error) {
 	var dirActions []Action
-	required := p.l.requiredDirs(p.selected)
+	required := p.l.requiredDirs(p.planned, p.selected)
 	dirs := make([]string, 0, len(required))
 	for d := range required {
 		dirs = append(dirs, d)
@@ -243,20 +342,31 @@ func (p *planner) actions() ([]Action, error) {
 			continue
 		}
 		p.skipPrune[dir] = true
+		mode, _ := p.l.alwaysRealMode(dir)
 		if p.underMigrating(dir) {
-			dirActions = append(dirActions, Action{Type: Create, Target: dir})
+			dirActions = append(dirActions, Action{Type: Create, Target: dir, Mode: mode})
 			continue
 		}
-		status, err := p.inspectDir(dir)
+		status, dest, err := p.inspectDir(dir)
 		if err != nil {
-			return nil, err
+			if p.l.stop(err) {
+				return nil, err
+			}
+			p.blocked[dir] = true
+			continue
 		}
 		switch status {
 		case dirMissing:
-			dirActions = append(dirActions, Action{Type: Create, Target: dir})
+			dirActions = append(dirActions, Action{Type: Create, Target: dir, Mode: mode})
 		case dirOurs:
-			p.migrating[dir] = true
-			dirActions = append(dirActions, Action{Type: Migrate, Target: dir, Detail: "folded directory -> files"})
+			a := p.migrationAction(dir, dest)
+			a.Mode = mode
+			if a.IsConflict() {
+				p.blocked[dir] = true
+			} else {
+				p.migrating[dir] = true
+			}
+			dirActions = append(dirActions, a)
 		case dirForeign:
 			p.blocked[dir] = true
 			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "directory is a symlink not managed by belay"})
@@ -282,14 +392,21 @@ func (p *planner) actions() ([]Action, error) {
 		}
 		a, err := p.linkAction(link)
 		if err != nil {
-			return nil, err
+			if p.l.stop(err) {
+				return nil, err
+			}
+			continue
 		}
 		if a != nil {
 			switch a.Type {
-			case Replace:
+			case Replace, Backup:
 				p.replacing[a.Target] = true
 			case Adopt:
-				p.adopting[a.Target] = true
+				if err := CheckAdoption(a.Target, a.Source, p.l.ownership.owns); err != nil {
+					a = &Action{Type: Conflict, Target: a.Target, Detail: err.Error()}
+				} else {
+					p.adopting[a.Target] = true
+				}
 			}
 			linkActions = append(linkActions, *a)
 		}
@@ -302,15 +419,21 @@ func (p *planner) actions() ([]Action, error) {
 		return linkActions[i].Target < linkActions[j].Target
 	})
 
-	actions := append(dirActions, linkActions...)
-	if !p.noPrune {
-		pruned, err := p.prune()
-		if err != nil {
-			return nil, err
-		}
-		actions = append(actions, pruned...)
+	return append(dirActions, linkActions...), nil
+}
+
+func (p *planner) migrationAction(target, dest string) Action {
+	o, _ := p.l.ownership.linkOwner(target, dest)
+	unselected := o.name != "" && !p.selected[o]
+	if p.protects(o) || p.noPrune && unselected {
+		return Action{Type: Conflict, Target: target, Detail: "folded link belongs to an unselected package or group"}
 	}
-	return actions, nil
+	a := Action{Type: Migrate, Target: target, Previous: dest, Home: p.home, Detail: "folded directory -> files"}
+	if unselected {
+		a.Detail += "; removes folded link not in the current selection"
+		a.cleanup = []string{dest}
+	}
+	return a
 }
 
 func (p *planner) linkAction(link linkEntry) (*Action, error) {
@@ -329,45 +452,38 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 		return nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := resolveLink(target)
+		resolved, err := ReadLinkDestination(target)
 		if err != nil {
 			return nil, err
 		}
-		if !p.owns(resolved) {
-			return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + resolved}, nil
-		}
-		if filepath.Clean(resolved) == filepath.Clean(source) {
-			return nil, nil
-		}
-		return &Action{Type: Relink, Target: target, Source: source}, nil
+		return p.linkChange(link, info, resolved)
 	}
 	if p.pending != nil && pathWithin(target, p.pending.Target) {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
 	if info.IsDir() {
 		if link.isDir {
-			ok, err := p.canReplace(target)
+			links, ok, err := p.replaceLinks(target)
 			if err != nil {
 				return nil, err
 			}
 			if ok {
-				return &Action{Type: Replace, Target: target, Source: source, Detail: "directory -> link"}, nil
+				return p.replaceAction(target, source, links), nil
 			}
 			if p.adopt {
-				return &Action{Type: Adopt, Target: target, Source: source, Detail: "merge target contents into source"}, nil
+				return p.adoptDirectory(target, source)
 			}
 		}
-		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
+		return p.backupConflict(link, info, "target is a real directory; move it aside")
 	}
 	if p.adopt {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
-	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
+	return p.backupConflict(link, info, "target exists and is not a symlink")
 }
 
-// configLinkAction plans one explicit config link. Unlike a package link, a
-// foreign symlink at the target is relinked: the config is the source of truth.
-// A real file or directory is still a conflict.
+// configLinkAction plans one explicit link. Machine-wide entries do not
+// adopt real files into external sources.
 func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	target, source := link.target, link.source
 	sourceInfo, err := p.l.fs.lstat(source)
@@ -387,133 +503,108 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 		}
 		return nil, err
 	}
+	local := link.pkg == localLinksOwner
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := resolveLink(target)
+		resolved, err := ReadLinkDestination(target)
 		if err != nil {
 			return nil, err
 		}
-		if filepath.Clean(resolved) == filepath.Clean(source) {
-			return nil, nil
-		}
-		return &Action{Type: Relink, Target: target, Source: source}, nil
+		return p.linkChange(link, info, resolved)
 	}
 	if info.IsDir() {
-		if p.adopt && sourceInfo.IsDir() {
-			return &Action{Type: Adopt, Target: target, Source: source, Detail: "merge target contents into source"}, nil
+		if !local && p.adopt && sourceInfo.IsDir() {
+			return p.adoptDirectory(target, source)
 		}
-		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
+		return p.backupConflict(link, info, "target is a real directory; move it aside")
 	}
-	if p.adopt && !sourceInfo.IsDir() {
+	if !local && p.adopt && !sourceInfo.IsDir() {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
-	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
+	return p.backupConflict(link, info, "target exists and is not a symlink")
 }
 
-// canReplace reports whether target contains only directories and managed
-// links. Links at planned nodes must match; unplanned links can be pruned
-// as part of the replacement, even when their destinations no longer exist.
-func (p *planner) canReplace(target string) (bool, error) {
+// A narrowing can repair selected links, but cannot take over a link known
+// to belong to a different, unselected package or group.
+func (p *planner) linkChange(link linkEntry, info fs.FileInfo, dest string) (*Action, error) {
+	target, source := link.target, link.source
+	o, ours := p.l.ownership.linkOwner(target, dest)
+	if !ours {
+		return p.backupConflict(link, info, "symlink not managed by belay: "+dest+"; check its destination, then move the symlink aside or use --backup")
+	}
+	if sameDestination(dest, source) {
+		return nil, nil
+	}
+	if p.protects(o) && !p.overridesConfigLink(link, dest) {
+		return &Action{Type: Conflict, Target: target, Detail: "symlink belongs to an unselected package or group"}, nil
+	}
+	return &Action{Type: Relink, Target: target, Source: source, Previous: dest, Home: p.home}, nil
+}
+
+// Selection protects unselected packages and groups, except at a target
+// where a local link explicitly overrides a repo's configured link.
+func (p *planner) overridesConfigLink(link linkEntry, dest string) bool {
+	if link.pkg != localLinksOwner {
+		return false
+	}
+	old, ok := p.l.claimant(p.planned, link.target, dest)
+	return ok && old.config && old.pkg != localLinksOwner
+}
+
+func (p *planner) mayPrune(o owner) bool { return !p.noPrune && !p.additive && !p.narrow[o.repo] }
+
+func (p *planner) replaceAction(target, source string, links map[string]string) *Action {
+	a := &Action{Type: Replace, Target: target, Source: source, Home: p.home, ReplaceLinks: links, Detail: "directory -> link"}
+	var removed []string
+	for path, dest := range links {
+		if p.l.nodes[path] == nil {
+			removed = append(removed, Abbrev(path, p.home))
+			a.cleanup = append(a.cleanup, dest)
+		}
+	}
+	if len(removed) > 0 {
+		sort.Strings(removed)
+		a.Detail += "; not in the current selection: " + strings.Join(removed, ", ")
+	}
+	return a
+}
+
+// replaceLinks records exactly the links re-folding may remove. A new or
+// changed entry makes a stale replacement unsafe, even if it is also ours.
+func (p *planner) replaceLinks(target string) (map[string]string, bool, error) {
+	links := map[string]string{}
 	ok := true
 	err := filepath.WalkDir(target, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		if path != target && d.Type()&os.ModeSymlink != 0 {
-			resolved, err := resolveLink(path)
+			dest, err := ReadLinkDestination(path)
 			if err != nil {
 				return err
 			}
-			if p.owns(resolved) {
-				n := p.l.nodes[path]
-				if n == nil && !p.noPrune || n != nil && resolved == filepath.Clean(n.source) {
-					return nil
-				}
+			if p.canFoldLink(path, dest) {
+				links[path] = dest
+				return nil
 			}
 		}
 		ok = false
 		return filepath.SkipAll
 	})
-	return ok && err == nil, err
+	return links, ok && err == nil, err
 }
 
-func (p *planner) pruneRoots() []string {
-	roots := map[string]bool{p.home: true}
-	for target, n := range p.l.nodes {
-		if !n.isDir || !p.l.real[target] || !pathWithin(target, p.home) {
-			continue
-		}
-		for o := range n.pkgs {
-			if p.selected[o] {
-				roots[target] = true
-				break
-			}
-		}
+func (p *planner) canFoldLink(path, dest string) bool {
+	o, ok := p.l.ownership.linkOwner(path, dest)
+	if !ok || p.protects(o) {
+		return false
 	}
-	sorted := make([]string, 0, len(roots))
-	for root := range roots {
-		sorted = append(sorted, root)
+	if n := p.l.nodes[path]; n != nil && sameDestination(dest, n.source) {
+		return true
 	}
-	sort.Strings(sorted)
-	return sorted
-}
-
-func (p *planner) prune() ([]Action, error) {
-	seen := map[string]bool{}
-	var actions []Action
-	dirs := directoryScan{home: p.home, checked: map[string]bool{}}
-	for _, root := range p.pruneRoots() {
-		if p.underMigrating(root) || underAny(root, p.replacing) || underAny(root, p.adopting) {
-			continue
-		}
-		real, err := dirs.real(root)
-		if err != nil {
-			return nil, err
-		}
-		if !real {
-			continue
-		}
-		entries, err := listDir(root)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range entries {
-			if d.Type()&os.ModeSymlink == 0 {
-				continue
-			}
-			path := filepath.Join(root, d.Name())
-			if seen[path] {
-				continue
-			}
-			if p.skipPrune[path] || underAny(path, p.replacing) || underAny(path, p.adopting) {
-				continue
-			}
-			if _, planned := p.planned[path]; planned {
-				continue
-			}
-			resolved, err := resolveLink(path)
-			if err != nil {
-				continue // vanished or unreadable: leave it
-			}
-			// Foreign links are never touched; only links into a repo are ours.
-			if !p.owns(resolved) {
-				continue
-			}
-			seen[path] = true
-			actions = append(actions, Action{Type: Prune, Target: path})
-		}
+	if link, ok := p.planned[path]; ok {
+		return sameDestination(dest, link.source)
 	}
-	sort.Slice(actions, func(i, j int) bool { return actions[i].Target < actions[j].Target })
-	return actions, nil
-}
-
-// owns reports whether path is inside any repo in the plan.
-func (p *planner) owns(path string) bool {
-	for _, root := range p.repos {
-		if pathWithin(path, root) {
-			return true
-		}
-	}
-	return false
+	return p.l.nodes[path] == nil && p.mayPrune(o)
 }
 
 // pathWithin reports whether path is root or below it, lexically.
@@ -523,6 +614,48 @@ func pathWithin(path, root string) bool {
 		return true
 	}
 	return strings.HasPrefix(path, root+string(filepath.Separator))
+}
+
+// AfterRenderFailure filters an unapplied suffix after a generated tree
+// failed to write. The same rules apply to failures found during planning.
+func AfterRenderFailure(actions []Action, generated string) []Action {
+	return deferFailedPlacements(slices.Clone(actions), map[string]bool{generated: true})
+}
+
+// Keep folded links intact if migration would leave out a replacement.
+func deferFailedPlacements(actions []Action, failed map[string]bool) []Action {
+	if len(failed) == 0 {
+		return actions
+	}
+	migrating := map[string]bool{}
+	for _, a := range actions {
+		if a.Type == Migrate {
+			migrating[a.Target] = true
+		}
+	}
+	deferred := map[string]bool{}
+	for _, a := range actions {
+		if a.Type == Migrate && deferCleanup(a, failed) {
+			deferred[a.Target] = true
+		}
+		if a.Source == "" || !underFailedRender(a.Source, failed) {
+			continue
+		}
+		deferred[a.Target] = true
+		if parent := nearestAncestor(a.Target, migrating); parent != "" {
+			deferred[parent] = true
+		}
+	}
+	return slices.DeleteFunc(actions, func(a Action) bool {
+		return underAny(a.Target, deferred) || deferCleanup(a, failed)
+	})
+}
+
+func deferCleanup(a Action, failed map[string]bool) bool {
+	if a.Type == Prune {
+		return holdPrune(a.Previous, failed)
+	}
+	return slices.ContainsFunc(a.cleanup, func(dest string) bool { return holdPrune(dest, failed) })
 }
 
 func underAny(path string, set map[string]bool) bool {
@@ -537,27 +670,39 @@ func underAny(path string, set map[string]bool) bool {
 // underMigrating reports whether path is inside a directory that will be
 // replaced by a real directory this run.
 func (p *planner) underMigrating(path string) bool {
+	return nearestAncestor(path, p.migrating) != ""
+}
+
+func nearestAncestor(path string, dirs map[string]bool) string {
 	for d := filepath.Dir(path); ; d = filepath.Dir(d) {
-		if p.migrating[d] {
-			return true
+		if dirs[d] {
+			return d
 		}
 		if d == filepath.Dir(d) {
-			return false
+			return ""
 		}
 	}
 }
 
-// resolveLink returns the lexically resolved target of a symlink without
-// following any further links.
-func resolveLink(path string) (string, error) {
+// ReadLinkDestination reads the final link without following it. Resolve its
+// destination's parent before cleaning so a symlink followed by .. retains its
+// filesystem meaning. Keep the final source entry for ownership attribution.
+func ReadLinkDestination(path string) (string, error) {
 	dest, err := os.Readlink(path)
 	if err != nil {
 		return "", err
 	}
+	lexical := filepath.Clean(dest)
 	if !filepath.IsAbs(dest) {
-		dest = filepath.Join(filepath.Dir(path), dest)
+		parent := filepath.Dir(path)
+		lexical = filepath.Join(parent, dest)
+		dest = canonical(parent) + string(filepath.Separator) + dest
 	}
-	return filepath.Clean(dest), nil
+	actual := entryPath(dest)
+	if entryPath(lexical) == actual {
+		return lexical, nil
+	}
+	return actual, nil
 }
 
 // Abbrev replaces the home prefix with "~".
@@ -582,26 +727,26 @@ const (
 	dirFile
 )
 
-func (p *planner) inspectDir(path string) (dirStatus, error) {
+func (p *planner) inspectDir(path string) (dirStatus, string, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return dirMissing, nil
+			return dirMissing, "", nil
 		}
-		return 0, err
+		return 0, "", err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := resolveLink(path)
+		resolved, err := ReadLinkDestination(path)
 		if err != nil {
-			return 0, err
+			return 0, "", err
 		}
-		if p.owns(resolved) {
-			return dirOurs, nil
+		if p.l.ownership.owns(path, resolved) {
+			return dirOurs, resolved, nil
 		}
-		return dirForeign, nil
+		return dirForeign, resolved, nil
 	}
 	if info.IsDir() {
-		return dirReal, nil
+		return dirReal, "", nil
 	}
-	return dirFile, nil
+	return dirFile, "", nil
 }

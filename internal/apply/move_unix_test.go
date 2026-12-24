@@ -90,7 +90,7 @@ func TestAdoptFileAcrossFilesystems(t *testing.T) {
 	source := filepath.Join(repo, "dot-gitconfig")
 	write(t, target, "[user]\n")
 
-	res := Run([]plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) > 0 || res.Applied != 1 {
 		t.Fatalf("adopt = %+v, want it applied", res)
 	}
@@ -108,7 +108,7 @@ func TestAdoptDirAcrossFilesystems(t *testing.T) {
 	source := filepath.Join(repo, "demo", "dot-config", "demo")
 	write(t, filepath.Join(target, "a.conf"), "a")
 
-	res := Run([]plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) > 0 || res.Applied != 1 {
 		t.Fatalf("adopt = %+v, want it applied", res)
 	}
@@ -127,7 +127,7 @@ func TestMergeAcrossFilesystems(t *testing.T) {
 	write(t, filepath.Join(source, "kept"), "repo kept")
 	write(t, filepath.Join(target, "new"), "home new")
 
-	res := Run([]plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) > 0 || res.Applied != 1 {
 		t.Fatalf("adopt = %+v, want it applied", res)
 	}

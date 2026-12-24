@@ -388,3 +388,48 @@ shared = ["s"]
 		t.Fatalf("Merge copied scoping keys: %+v", cfg)
 	}
 }
+
+func TestScopedHostnameDeprecation(t *testing.T) {
+	cfg, err := manifest.ParseLocal(`[projects."~/demo".optional.extra.when]
+hostname = 'box'
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := cfg.Deprecations(); len(notes) != 1 || !strings.Contains(notes[0], "when.hostname is deprecated") {
+		t.Fatalf("wanted one warning for the project-scoped condition, got %q", notes)
+	}
+}
+
+func TestLocalLinkDeprecations(t *testing.T) {
+	cfg, err := manifest.ParseLocal(`
+[projects."~/repo-a".links]
+"~/.demo" = "demo"
+[projects."~/repo-b".links]
+"~/.demo" = "demo"
+[projects."~/repo-a".optional.demo.links]
+"~/.demo" = "demo"
+[optional.demo.links]
+"~/.demo" = "demo"
+[optional.other.links]
+"~/.other" = "other"
+[links]
+"~/.local" = "~/demo"
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := cfg.Deprecations()
+	if len(notes) != 3 {
+		t.Fatalf("want 3 warnings, one for each legacy spelling; got %v", notes)
+	}
+	for _, table := range []string{`[projects."PATH".links]`, `[projects."PATH".optional.NAME.links]`, `[optional.NAME.links]`} {
+		if !strings.Contains(strings.Join(notes, "\n"), "local "+table+" is deprecated") {
+			t.Errorf("warning missing for %s: %v", table, notes)
+		}
+	}
+	repo, err := manifest.Parse("[optional.demo.links]\n'~/.demo' = 'demo'\n")
+	if err != nil || len(repo.Deprecations()) != 0 {
+		t.Fatalf("repo group links should not warn: %v, %v", repo.Deprecations(), err)
+	}
+}

@@ -52,8 +52,8 @@ when = { os = %q }
 when = { os = "other" }
 `, runtime.GOOS))
 	args := []string{"status", "-C", repo, "--home", home}
-	checkStatus(t, 1, args, []string{"create: + ~/.config/mine\n"}, []string{"~/.config/mine2"})
-	checkStatus(t, 1, append(args, "nvim"), []string{"create: + ~/.config/nvim\n"}, []string{"~/.config/mine"})
+	checkStatus(t, 1, args, []string{"create: + ~/.config/mine -> "}, []string{"~/.config/mine2"})
+	checkStatus(t, 1, append(args, "nvim"), []string{"create: + ~/.config/nvim -> "}, []string{"~/.config/mine"})
 }
 
 func TestStatusPackageNameEscape(t *testing.T) {
@@ -73,9 +73,9 @@ func TestStatusAcrossReposAndProfiles(t *testing.T) {
 	if code, _, stderr := exec(t, "--home", home); code != 0 {
 		t.Fatalf("deploy = %d: %s", code, stderr)
 	}
-	checkStatus(t, 0, append(args, "--profile", "base"), []string{
-		"managed " + repoA + " [pa]:", "managed " + repoB + " [pb]:", "[demo]: ~/.config/demo", "in sync",
-	}, []string{"prune:", "create:"})
+	checkStatus(t, 1, append(args, "--profile", "base"), []string{
+		"managed " + repoA + " [pa]:", "managed " + repoB + " [pb]:", "[demo]: ~/.config/demo", "prune: - ~/.config/demo (not in the current selection)",
+	}, []string{"in sync", "create:"})
 	checkStatus(t, 2, append(args, "-C", repoA, "--profile", "base"), []string{"foreign: ~/.config/common/b.conf", "conflict:"}, []string{"prune: - ~/.config/common/b.conf"})
 }
 
@@ -93,7 +93,7 @@ func TestStatusDoesNotScanBehindForeignAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"-C", repo, "--home", home}
-	checkStatus(t, 2, append([]string{"status", "--adopt"}, args...), []string{
+	checkStatus(t, 2, append([]string{"status"}, args...), []string{
 		"foreign: ~/.config ->", "conflict: ! ~/.config",
 	}, []string{"prune:", "orphan"})
 	checkStatus(t, 2, append([]string{"--check"}, args...), []string{"! ~/.config"}, []string{"orphan"})
@@ -102,14 +102,14 @@ func TestStatusDoesNotScanBehindForeignAncestor(t *testing.T) {
 func TestStatusWrongAndBrokenDestinations(t *testing.T) {
 	repo, home := setupCLI(t)
 	packageDir := filepath.Join(repo, "demo")
-	write(t, filepath.Join(packageDir, "another"), "other")
+	write(t, filepath.Join(packageDir, "dot-another"), "other")
 	if err := os.Symlink("vanished", filepath.Join(packageDir, "dot-broken")); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(packageDir, "dot-correct"), "correct")
 	for target, dest := range map[string]string{
 		".broken":  filepath.Join(packageDir, "dot-broken"),
-		".correct": filepath.Join(packageDir, "another"),
+		".correct": filepath.Join(packageDir, "dot-another"),
 	} {
 		if err := os.Symlink(dest, filepath.Join(home, target)); err != nil {
 			t.Fatal(err)
@@ -118,7 +118,7 @@ func TestStatusWrongAndBrokenDestinations(t *testing.T) {
 	checkStatus(t, 1, []string{"status", "-C", repo, "--home", home, "demo"}, []string{
 		"dangling managed " + repo + " [demo]: ~/.broken", "relink: ~ ~/.correct",
 	}, []string{"relink: ~ ~/.broken", "~/.config"})
-	if dest, err := os.Readlink(filepath.Join(home, ".correct")); err != nil || dest != filepath.Join(packageDir, "another") {
+	if dest, err := os.Readlink(filepath.Join(home, ".correct")); err != nil || dest != filepath.Join(packageDir, "dot-another") {
 		t.Fatalf("status relinked target: %q, %v", dest, err)
 	}
 }
@@ -134,7 +134,7 @@ func TestStatusConfigLinksAndConflicts(t *testing.T) {
 	}
 	write(t, filepath.Join(repo, ".belay/config.toml"), fmt.Sprintf("[links]\n%q = %q\n'~/.not-created/link' = 'missing'\n", outsideTarget, source))
 	write(t, filepath.Join(home, ".config/git"), "keep")
-	args := []string{"status", "-C", repo, "--home", home, "--adopt"}
+	args := []string{"status", "-C", repo, "--home", home}
 	checkStatus(t, 2, args, []string{
 		"managed " + repo + " [links]: " + outsideTarget + " -> " + source,
 		"conflict: ! ~/.config/git", "missing: ? ~/.not-created/link",
