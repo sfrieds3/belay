@@ -87,8 +87,12 @@ func TestJSONAdoptConflict(t *testing.T) {
 
 func TestJSONUnsupportedModes(t *testing.T) {
 	for _, args := range [][]string{{"status", "--json"}, {"--names", "--json"}, {"--version", "--json"}} {
+		want := "--json cannot be combined"
+		if args[0] == "status" {
+			want = "status does not accept --json"
+		}
 		code, out, stderr := exec(t, args...)
-		if code != 2 || out != "" || !strings.Contains(stderr, "--json is only for deploy or unlink") {
+		if code != 2 || out != "" || !strings.Contains(stderr, want) {
 			t.Errorf("%v: got %d, stdout=%q, stderr=%q", args, code, out, stderr)
 		}
 	}

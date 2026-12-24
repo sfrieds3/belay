@@ -8,89 +8,78 @@
 #   belay completion zsh > "${fpath[1]}/_belay"
 
 _belay() {
-  local -a names flags
-  flags=(
-    -C --dir --home -p --profile --local-config --no-local -n --check
-    -q --quiet --names --color --version --help --diff --show
+  local -a names flags common commands
+  local cmd literal w i npos=0
+  commands=(
+    'add:move a file into a package and link it'
+    'completion:print a shell completion script'
+    'diff:show plan changes as content diffs'
+    'status:inspect deployed links without changing files'
+    'doctor:report layout problems without changing files'
+    'unlink:remove deployed package or group links'
+    'render:print rendered templates without writing'
+    'vars:list merged template variable sets'
   )
-  if [[ ${words[2]} == unlink ]]; then
-    names=(${(f)"$(belay unlink --names 2>/dev/null)"})
-  else
-    names=(${(f)"$(belay --names 2>/dev/null)"})
-    flags+=(-w --with --no-prune --adopt)
-  fi
-  case ${words[2]} in
-    doctor) flags=(-C --dir --home -p --profile --local-config --no-local --no-foreign -q --quiet --color --version --help) ;;
-    status) ;;
-    diff) flags+=(--backup) ;;
-    render|vars|add|completion|unlink) flags+=(--json) ;;
-    *) flags+=(--json --backup) ;;
-  esac
 
-  # A flag waiting for its argument.
-  case ${words[CURRENT-1]} in
-    -C|--dir|--home) _directories; return ;;
-    -w|--with)
-      [[ ${words[2]} == unlink ]] || _values 'group' $names all
-      return ;;
-    -p|--profile) return ;;
-    --local-config) _files; return ;;
-    --color) _values 'when' auto always never; return ;;
-  esac
-
-  if (( CURRENT == 2 )); then
-    if [[ ${words[2]} == -?* ]]; then
-      _values -s ' ' 'flag' $flags
-    else
-      local -a commands=(
-        'add:move a file into a package and link it'
-        'completion:print a shell completion script'
-        'diff:show plan changes as content diffs'
-        'status:inspect deployed links without changing files'
-        'doctor:report layout problems without changing files'
-        'unlink:remove deployed package or group links'
-        'render:print rendered templates without writing'
-        'vars:list merged template variable sets'
-      )
-      _describe -t command 'command' commands
-      _describe -t name 'package or group' names
+  # Flags go anywhere: the command is the first word that is neither a flag nor
+  # a flag's value, and -- ends both.
+  for (( i = 2; i < CURRENT; i++ )); do
+    w=${words[i]}
+    if [[ -z $literal ]]; then
+      case $w in
+        --) literal=1; continue ;;
+        -C|--dir|--home|-p|--profile|--local-config|--color|-w|--with) (( i++ )); continue ;;
+        -*) continue ;;
+      esac
     fi
-    return
-  fi
+    if [[ -z $literal && -z $cmd && -n ${(M)commands:#${w}:*} ]] && (( npos == 0 )); then
+      cmd=$w
+    else
+      (( ++npos ))
+    fi
+  done
 
-  if [[ ${words[2]} == completion ]]; then
-    _values 'shell' zsh bash fish
-    return
-  fi
+  # Keep in step with the command table in commands.go.
+  common=(-C --dir --home -p --profile --local-config --no-local --color --version --help)
+  case $cmd in
+    '') flags=($common -w --with -n --check --no-prune --adopt --backup -q --quiet --json --names) ;;
+    add) flags=($common -n --check -q --quiet) ;;
+    completion) flags=(--help) ;;
+    diff) flags=($common -w --with --no-prune --adopt --backup -q --quiet) ;;
+    status) flags=($common -w --with --no-prune -q --quiet) ;;
+    doctor) flags=($common -q --quiet --no-foreign) ;;
+    unlink) flags=($common -n --check -q --quiet --json --names) ;;
+    render) flags=($common -w --with --json --diff) ;;
+    vars) flags=($common --json --show) ;;
+  esac
 
-  if [[ ${words[2]} == add ]]; then
-    if [[ ${words[CURRENT]} == -?* ]]; then
-      _values -s ' ' 'flag' --dir --home -p --profile --local-config --no-local --check --quiet --color --help
+  if [[ -z $literal ]]; then
+    # A flag waiting for its argument.
+    case ${words[CURRENT-1]} in
+      -C|--dir|--home) _directories; return ;;
+      -w|--with)
+        names=(${(f)"$(belay --names 2>/dev/null)"})
+        _values 'group' $names all
+        return ;;
+      -p|--profile) return ;;
+      --local-config) _files; return ;;
+      --color) _values 'when' auto always never; return ;;
+    esac
+    if [[ ${words[CURRENT]} == -* ]]; then
+      _values -s ' ' 'flag' $flags
       return
     fi
-    local -a pos
-    local i
-    for (( i = 3; i < CURRENT; i++ )); do
-      case ${words[i]} in
-        -C|--dir|--home|-p|--profile|--local-config|--color) (( i++ )) ;;
-        -*) ;;
-        *) pos+=(${words[i]}) ;;
-      esac
-    done
-    if (( ${#pos} == 0 )); then
-      _files
-    else
-      _describe -t name 'package' names
-    fi
-    return
   fi
 
-  if [[ ${words[CURRENT]} == -?* ]]; then
-    _values -s ' ' 'flag' $flags
-    return
-  fi
-
-  [[ ${words[2]} == doctor ]] || _describe -t name 'package or group' names
+  case $cmd in
+    completion) _values 'shell' zsh bash fish; return ;;
+    doctor|vars) return ;;
+    add) (( npos == 0 )) && { _files; return } ;;
+    unlink) names=(${(f)"$(belay unlink --names 2>/dev/null)"}) ;;
+  esac
+  [[ $cmd == unlink ]] || names=(${(f)"$(belay --names 2>/dev/null)"})
+  [[ -z $cmd && -z $literal ]] && (( npos == 0 )) && _describe -t command 'command' commands
+  _describe -t name 'package or group' names
 }
 
 # Run on first autoload via fpath; register when sourced after compinit.

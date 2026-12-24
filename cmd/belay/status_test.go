@@ -93,7 +93,7 @@ func TestStatusDoesNotScanBehindForeignAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"-C", repo, "--home", home}
-	checkStatus(t, 2, append([]string{"status", "--adopt"}, args...), []string{
+	checkStatus(t, 2, append([]string{"status"}, args...), []string{
 		"foreign: ~/.config ->", "conflict: ! ~/.config",
 	}, []string{"prune:", "orphan"})
 	checkStatus(t, 2, append([]string{"--check"}, args...), []string{"! ~/.config"}, []string{"orphan"})
@@ -134,7 +134,7 @@ func TestStatusConfigLinksAndConflicts(t *testing.T) {
 	}
 	write(t, filepath.Join(repo, ".belay/config.toml"), fmt.Sprintf("[links]\n%q = %q\n'~/.not-created/link' = 'missing'\n", outsideTarget, source))
 	write(t, filepath.Join(home, ".config/git"), "keep")
-	args := []string{"status", "-C", repo, "--home", home, "--adopt"}
+	args := []string{"status", "-C", repo, "--home", home}
 	checkStatus(t, 2, args, []string{
 		"managed " + repo + " [links]: " + outsideTarget + " -> " + source,
 		"conflict: ! ~/.config/git", "missing: ? ~/.not-created/link",

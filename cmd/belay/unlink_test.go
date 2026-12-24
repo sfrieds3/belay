@@ -105,10 +105,10 @@ func TestUnlinkRejectsInvalidSelections(t *testing.T) {
 	}{
 		{name: "empty", want: "requires at least one package or optional group"},
 		{name: "unknown", args: []string{"nvim", "nope"}, want: "nope"},
-		{name: "with", args: []string{"--with", "work", "nvim"}, want: "not defined"},
-		{name: "short with", args: []string{"-w", "work", "nvim"}, want: "not defined"},
-		{name: "adopt", args: []string{"nvim", "--adopt=false"}, want: "not defined"},
-		{name: "no-prune", args: []string{"--no-prune", "nvim"}, want: "not defined"},
+		{name: "with", args: []string{"--with", "work", "nvim"}, want: "does not accept"},
+		{name: "short with", args: []string{"-w", "work", "nvim"}, want: "does not accept"},
+		{name: "adopt", args: []string{"nvim", "--adopt=false"}, want: "does not accept"},
+		{name: "no-prune", args: []string{"--no-prune", "nvim"}, want: "does not accept"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append(unlink, tc.args...)...)
