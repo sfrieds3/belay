@@ -2,18 +2,27 @@ package apply
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/sfrieds3/belay/internal/digest"
 	"github.com/sfrieds3/belay/internal/plan"
 )
 
-// generatedIgnore keeps a generated directory out of git. It sits beside the
-// directory, not inside it, so a template may still render its own .gitignore.
-const generatedIgnore = "generated/\n"
+// Track records digests for generated directories that are already up to date.
+func Track(actions []plan.Action) []error {
+	var errs []error
+	for _, a := range actions {
+		if err := syncGenerated(a); err != nil {
+			errs = append(errs, fmt.Errorf("%s %s: %w", a.Type, a.Target, err))
+		}
+	}
+	return errs
+}
 
 // syncGenerated writes a Render action's files and removes anything else in
 // the generated directory, then prunes empty directories. It never follows a
@@ -32,6 +41,16 @@ func syncGenerated(a plan.Action) error {
 		rels = append(rels, rel)
 	}
 	sort.Strings(rels)
+	// The ignore rule comes first, so secrets are never written unignored.
+	if len(files) > 0 {
+		if err := ensureDir(pkgDir, filepath.Dir(a.Target)); err != nil {
+			return err
+		}
+		if err := writeIgnore(a.Target); err != nil {
+			return err
+		}
+	}
+	recorded := true
 	for _, rel := range rels {
 		path := filepath.Join(a.Target, rel)
 		if err := ensureDir(a.Target, filepath.Dir(path)); err != nil {
@@ -40,11 +59,13 @@ func syncGenerated(a plan.Action) error {
 		if err := writeGenerated(path, files[rel]); err != nil {
 			return err
 		}
+		// Where attributes don't work, edits just go undetected.
+		if digest.Record(path, files[rel].Content, files[rel].Mode) != nil {
+			recorded = false
+		}
 	}
 	if len(files) > 0 {
-		if err := writeIgnore(a.Target); err != nil {
-			return err
-		}
+		digest.Track(a.Target, recorded)
 	}
 	var extra []string
 	err := filepath.WalkDir(a.Target, func(path string, d os.DirEntry, err error) error {
@@ -74,16 +95,28 @@ func syncGenerated(a plan.Action) error {
 	return pruneEmptyDirs(a.Target)
 }
 
-// writeIgnore keeps the generated directory out of git, without overwriting
-// an ignore file the user already has beside it.
+// writeIgnore keeps the generated directory out of git, appending the rule to
+// whatever ignore file the user already has beside it.
 func writeIgnore(genDir string) error {
-	path := filepath.Join(filepath.Dir(genDir), ".gitignore")
-	if _, err := os.Lstat(path); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
+	missing, err := plan.IgnoreRuleMissing(genDir)
+	if err != nil || !missing {
 		return err
 	}
-	return os.WriteFile(path, []byte(generatedIgnore), 0o644)
+	path := filepath.Join(filepath.Dir(genDir), ".gitignore")
+	old, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	rule := plan.GeneratedIgnore + "\n"
+	if len(old) > 0 && old[len(old)-1] != '\n' {
+		rule = "\n" + rule
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(rule)
+	return errors.Join(err, f.Close())
 }
 
 // ensureDir makes dir a real directory below root, creating missing levels.
@@ -143,6 +176,8 @@ func writeGenerated(path string, file plan.RenderFile) error {
 		tmp.Close()
 		return err
 	}
+	// Recorded before the rename, so the file never appears without it.
+	_ = digest.Record(tmp.Name(), file.Content, 0o600)
 	if err := tmp.Chmod(file.Mode); err != nil {
 		tmp.Close()
 		return err
