@@ -86,7 +86,7 @@ func build(t *testing.T, repo, home, text string, opts ...func(*buildOpts)) *pla
 		f(&o)
 	}
 	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With, Packages: o.Packages}
-	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, Converge: len(o.Packages) == 0, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
@@ -864,6 +864,12 @@ func TestRefoldAfterPackageRemoval(t *testing.T) {
 	want(t, names(p, home), []string{"conflict ~/.config"})
 	p = build(t, repo, home, "")
 	want(t, names(p, home), []string{"replace ~/.config"})
+	for _, part := range []string{"not in the current selection", "~/.config/app/b.conf", "~/.config/app/old.conf"} {
+		if !strings.Contains(p.Actions[0].Detail, part) {
+			t.Errorf("re-fold preview doesn't include %q: %s", part, p.Actions[0].Detail)
+		}
+	}
+
 	run(t, p, repo)
 	if got, want := resolved(t, target), resolved(t, source); got != want {
 		t.Fatalf(".config resolves to %s, want %s", got, want)
@@ -1030,7 +1036,7 @@ func buildMerged(t *testing.T, repo, home, repoText, localText string, opts ...f
 		f(&o)
 	}
 	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With, Packages: o.Packages}
-	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, Converge: len(o.Packages) == 0, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
@@ -1251,7 +1257,7 @@ func buildRepos(t *testing.T, home string, repos map[string]string, opts ...func
 		}
 		specs = append(specs, spec)
 	}
-	p, err := plan.Build(plan.Options{Repos: specs, Home: home})
+	p, err := plan.Build(plan.Options{Repos: specs, Home: home, Converge: true})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
@@ -1669,7 +1675,20 @@ func TestOptionalGroupMayOverlapDefaultPackageAcrossRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want(t, names(p, home), []string{"relink ~/.config/tool/conf"})
+	want(t, names(p, home), []string{"conflict ~/.config/tool/conf"})
+	// An explicit selection cannot displace the base package. Unlink it before
+	// installing a different claimant at the same path.
+	opts.Packages = []string{"base"}
+	p, err = plan.Unlink(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, p, workRepo, baseRepo)
+	opts.Packages = []string{"work"}
+	p, err = plan.Build(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	run(t, p, workRepo, baseRepo)
 	if got := resolved(t, target); got != resolved(t, work) {
 		t.Fatalf("optional link = %q, want %q", got, work)

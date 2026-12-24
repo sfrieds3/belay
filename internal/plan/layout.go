@@ -666,7 +666,7 @@ type RepoSpec struct {
 func buildLayout(opts Options, report func(error)) (*layout, error) {
 	home := opts.Home
 	l := &layout{
-		ownership: ownership{roots: map[string]owner{}, packages: map[string]owner{}, sources: map[string]owner{}, explicit: map[string][]configLink{}},
+		ownership: ownership{roots: map[string]owner{}, packages: map[string]owner{}, entries: map[string]owner{}, configured: map[string]owner{}, explicit: map[string][]configLink{}},
 		fs:        newOverlay(opts.Pending),
 		home:      home,
 		nodes:     map[string]*node{},

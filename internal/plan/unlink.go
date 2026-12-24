@@ -29,11 +29,8 @@ func Unlink(opts Options) (*Plan, error) {
 		return nil, err
 	}
 	s := unlinkScan{
-		planner: p,
-		inventory: linkInventory{
-			l:    p.l,
-			dirs: directoryScan{home: p.home, checked: map[string]bool{}},
-		},
+		planner:  p,
+		dirs:     directoryScan{home: p.home, checked: map[string]bool{}},
 		removed:  map[string]bool{},
 		required: p.l.requiredDirs(p.planned, p.selected),
 	}
@@ -48,10 +45,10 @@ func Unlink(opts Options) (*Plan, error) {
 
 type unlinkScan struct {
 	*planner
-	inventory linkInventory
-	actions   []Action
-	removed   map[string]bool
-	required  map[string]bool
+	dirs     directoryScan
+	actions  []Action
+	removed  map[string]bool
+	required map[string]bool
 }
 
 func (s *unlinkScan) scan() error {
@@ -59,7 +56,7 @@ func (s *unlinkScan) scan() error {
 	// directories, but do not recurse through unrelated parts of home.
 	dirs := s.l.inventoryDirs()
 	for dir := range dirs {
-		real, err := s.inventory.dirs.real(dir)
+		real, err := s.dirs.real(dir)
 		if err != nil {
 			return err
 		}
@@ -89,7 +86,7 @@ func (s *unlinkScan) scan() error {
 }
 
 func (s *unlinkScan) observeExplicit(target string) error {
-	real, err := s.inventory.dirs.real(filepath.Dir(target))
+	real, err := s.dirs.real(filepath.Dir(target))
 	if err != nil || !real {
 		return err
 	}

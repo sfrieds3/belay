@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"syscall"
+
+	"github.com/sfrieds3/belay/internal/manageddir"
 )
 
 // ObservedLink describes a deployed symlink. Repo is empty for machine-wide
@@ -30,11 +32,7 @@ type Report struct {
 // for the selected packages. It never applies actions or proposes adoption.
 func Status(opts Options) (*Report, error) {
 	opts.Adopt = false
-	p, err := newPlanner(opts, false)
-	if err != nil {
-		return nil, err
-	}
-	actions, err := p.actions()
+	p, actions, err := deployment(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -49,11 +47,9 @@ func Status(opts Options) (*Report, error) {
 // disk, stopping at symlinks. Home is a scan root for repo-owned links, not
 // for unrelated links. Outside home, only explicit config targets are checked.
 func (l *layout) inventory() ([]ObservedLink, error) {
-	s := linkInventory{l: l, dirs: directoryScan{home: l.home, checked: map[string]bool{}}}
-	for dir := range l.inventoryDirs() {
-		if err := s.scanDir(dir); l.stop(err) {
-			return nil, err
-		}
+	s := linkInventory{l: l}
+	if err := l.visitInventoryDirs(func(dir string, entries []os.DirEntry) error { return s.scanDir(dir, entries) }); err != nil {
+		return nil, err
 	}
 	if err := s.scanExplicitTargets(); err != nil {
 		return nil, err
@@ -88,21 +84,56 @@ func (l *layout) inventoryDirs() map[string]bool {
 	return parents
 }
 
+// visitInventoryDirs starts at home and known layout directories. A marker
+// lets us recover an old layout through its belay-created directories only.
+// Never descend through a symlink or an unrelated, unmarked directory.
+func (l *layout) visitInventoryDirs(visit func(string, []os.DirEntry) error) error {
+	seen := l.inventoryDirs()
+	queue := make([]string, 0, len(seen))
+	for dir := range seen {
+		queue = append(queue, dir)
+	}
+	sort.Strings(queue)
+	scan := directoryScan{home: l.home, checked: map[string]bool{}}
+	for i := 0; i < len(queue); i++ {
+		dir := queue[i]
+		real, err := scan.real(dir)
+		if l.stop(err) {
+			return err
+		}
+		if !real {
+			continue
+		}
+		entries, err := listDir(dir)
+		if l.stop(err) {
+			return err
+		}
+		if err != nil {
+			continue
+		}
+		if err := visit(dir, entries); l.stop(err) {
+			return err
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			path := filepath.Join(dir, entry.Name())
+			if !seen[path] && manageddir.IsMarked(path) {
+				seen[path] = true
+				queue = append(queue, path)
+			}
+		}
+	}
+	return nil
+}
+
 type linkInventory struct {
 	l     *layout
-	dirs  directoryScan
 	links []ObservedLink
 }
 
-func (s *linkInventory) scanDir(dir string) error {
-	real, err := s.dirs.real(dir)
-	if err != nil || !real {
-		return err
-	}
-	entries, err := listDir(dir)
-	if err != nil {
-		return err
-	}
+func (s *linkInventory) scanDir(dir string, entries []os.DirEntry) error {
 	for _, entry := range entries {
 		if entry.Type()&os.ModeSymlink == 0 {
 			continue
