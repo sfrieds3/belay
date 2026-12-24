@@ -71,7 +71,10 @@ with = ["personal"]
 	source := filepath.Join(repo, "nvim/dot-config/nvim")
 	args := []string{"unlink", "--home", home, "--json", "--color", "always"}
 	code, out, stderr := exec(t, append(args, "--check", "nvim")...)
-	check := decodeReport(t, 1, code, out, stderr)
+	if !onlyDeprecations(stderr, 3) {
+		t.Fatalf("unlink check did not warn about the legacy profile: %q", stderr)
+	}
+	check := decodeReport(t, 1, code, out, "")
 	if check.Mode != "check" || check.Summary != (jsonSummary{Changes: 1}) ||
 		len(check.Actions) != 1 || check.Actions[0].Type != "unlink" ||
 		check.Actions[0].Target != target || check.Actions[0].Source != source || !isLink(target) {
@@ -79,7 +82,10 @@ with = ["personal"]
 	}
 
 	code, out, stderr = exec(t, append(args, "nvim")...)
-	result := decodeReport(t, 0, code, out, stderr)
+	if !onlyDeprecations(stderr, 3) {
+		t.Fatalf("unlink apply did not warn about the legacy profile: %q", stderr)
+	}
+	result := decodeReport(t, 0, code, out, "")
 	if result.Mode != "apply" || result.Summary != (jsonSummary{Changes: 1, Applied: 1}) ||
 		!slices.Equal(result.Actions, check.Actions) {
 		t.Fatalf("unexpected unlink apply report: %s", out)
@@ -134,7 +140,7 @@ func TestUnlinkProfileScopesRepos(t *testing.T) {
 repos = [%q]
 `, repoA, repoB, repoA))
 	code, out, stderr := exec(t, "unlink", "--home", home, "--profile", "solo", "pa")
-	if code != 0 || stderr != "" {
+	if code != 0 || !onlyDeprecations(stderr, 2) {
 		t.Fatalf("unlink = %d, stdout=%q, stderr=%q", code, out, stderr)
 	}
 	if _, err := os.Lstat(filepath.Join(home, ".config/common/a.conf")); !os.IsNotExist(err) {

@@ -388,3 +388,15 @@ shared = ["s"]
 		t.Fatalf("Merge copied scoping keys: %+v", cfg)
 	}
 }
+
+func TestScopedHostnameDeprecation(t *testing.T) {
+	cfg, err := manifest.ParseLocal(`[projects."~/demo".optional.extra.when]
+hostname = 'box'
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes := cfg.Deprecations(); len(notes) != 1 || !strings.Contains(notes[0], "when.hostname is deprecated") {
+		t.Fatalf("wanted one warning for the project-scoped condition, got %q", notes)
+	}
+}

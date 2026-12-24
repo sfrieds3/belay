@@ -31,7 +31,7 @@ example/
 
 A `##` selector picks one variant per machine, and the selector is stripped before the name deploys: `dot-gitconfig##os.darwin` is `~/.gitconfig` on macOS, `dot-gitconfig##host.box` is `~/.gitconfig` where the hostname is `box`, and a plain `dot-gitconfig` is the fallback. Host beats OS beats the plain name; a name whose variants all fail to match deploys nothing. `os.NAME` matches `runtime.GOOS` (`darwin`, `linux`, ...) and `host.NAME` matches `os.Hostname()` exactly, so both are case-sensitive. Any other selector is an error, and a name with no selector is unaffected.
 
-An optional group (`[optional.NAME]`) can hold packages one level down or select a single top-level package. Optional packages count when deciding which directories are shared, but only deploy when selected explicitly or when a `when` condition adds them to the default selection.
+An optional group (`[optional.NAME]`) can hold packages one level down or select a single top-level package. Optional packages count when deciding which directories are shared, but only deploy when selected by a profile, selected explicitly (by name or `--with`), or enabled by an OS condition.
 
 Package names cannot be `links` or start with `optional.`; those names are reserved for config links. An optional group cannot be named `all`, which selects every group in `--with all`.
 
@@ -82,33 +82,25 @@ dir = "personal"       # repo-relative, default the group name
 
 [optional.nvim]        # make the existing top-level nvim/ package optional
 when = { os = "darwin" }
-
-[profiles.work]        # named selection, applied when the profile is active
-with = ["work"]        # optional groups to deploy
-packages = ["nvim"]    # replaces the default selection; with still adds groups
 ```
 
 To make an existing top-level package optional, name it in `[optional.NAME]` and omit `dir`. For example, `[optional.nvim]` above uses `nvim/dot-config/` in place; no files need to move. If the directory contains nested packages, it remains a group of those packages. Set `dir` explicitly (even to `"nvim"`) to always treat the directory as a group container.
 
-An optional group's `when` table can specify `os` (Go's `GOOS`, e.g. `darwin` or `linux`), `hostname` (as reported by `hostname`), or both. Values match exactly and, when both are set, both must match. A matching group joins the default selection; positional names or a profile's `packages` replace that selection. You can still deploy any group by name, with `-w GROUP` or `--with all`, or through a profile's `with`, regardless of its condition. Nonmatching groups still count for folding. A plain run prunes managed links from groups that no longer match or are no longer selected by the machine’s profile.
+Use `when = { os = "darwin" }` for an optional group that should deploy automatically on that OS (`darwin`, `linux`, etc.). An explicit selection can still deploy the group on another OS. A plain run prunes managed links from groups that no longer match or are no longer in the machine's profile.
 
-Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. A repo's top-level `[links]` deploy with the default selection, but not when positional names or profile `packages` replace it; a group's `links` deploy whenever that group is selected, including automatically. A package or link in an optional group may claim the same file or link target as a default package, a repo's top-level `[links]`, or a different optional group. If only one owner is selected, its version deploys. If both are selected (for example, `-w GROUP` adds the group alongside the defaults), belay reports a duplicate-target error naming both. Two default owners or two owners in the same optional group cannot share a target.
+Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. A repo's top-level `[links]` deploy with the default selection, but not when you name packages or groups explicitly; a group's `links` deploy whenever that group is selected, including automatically. A package or link in an optional group may claim the same file or link target as a default package, a repo's top-level `[links]`, or a different optional group. If only one owner is selected, its version deploys. If both are selected (for example, `-w GROUP` adds the group alongside the defaults), belay reports a duplicate-target error naming both. Two default owners or two owners in the same optional group cannot share a target.
 
 A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). An existing symlink at the target that points elsewhere is relinked only if it is managed by belay; a foreign symlink is a conflict. A real file or directory is a conflict too, unless `--adopt` or `--backup` applies; `--backup` also moves a foreign symlink aside. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config stops managing it. A configured optional link can be pruned when its group is no longer selected, while its target and source are still known.
 
-Unknown keys are errors, as is a `shared` entry that names no package and no planned target directory. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
+Unknown keys are errors. A `shared` entry must match a package or planned target directory, except that `-C` ignores unmatched top-level `shared` entries from the local config. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
 
 A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection), and group `links` merge per target with the local source winning. With multiple repos, local `[optional.NAME.links]` must be scoped under `[projects."PATH".optional.NAME.links]`. The local config also holds the machine-wide settings:
 
 ```toml
 repos = ["~/dotfiles", "~/code/work-dotfiles"]  # repos to run by default
-profile = "work"                                # active profile
 
 [links]                 # machine-wide; planned once, regardless of repos
 "~/.local/bin/demo" = "~/code/demo/bin/demo"
-
-[profiles.work]         # a profile may choose the repos as well
-repos = ["~/dotfiles"]
 
 [projects."~/dotfiles"] # overrides scoped to one repo, merged last
 shared = ["ssh"]
@@ -117,9 +109,34 @@ shared = ["ssh"]
 "~/.config/demo.conf" = "extras/demo.conf"
 ```
 
-`repo = "~/path"` is the older single-repo key: it resolves the repo root when `-C` is absent and no `.belay/config.toml` is found walking up. Missing config files are fine; unknown keys are errors that name the file.
+Missing config files are fine; unknown keys are errors that name the file.
 
-Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config.toml` walking up, else the `repo` key, else the git root if it holds at least one package. With none of these, belay stops with exit code `2`; it never treats the current directory as a repo. The target home, and any directory above it, is never accepted as a repo.
+### Choose what a machine deploys
+
+Top-level packages deploy everywhere unless you mark them optional. **Define the profile in the repo**: for an existing top-level `desk/` package that should deploy only on machines using the `work` profile, edit `<repo>/.belay/config.toml`:
+
+```toml
+[optional.desk]
+
+[profiles.work]
+with = ["desk"]
+```
+
+**Pick the profile on the machine**: set `profile = "work"` at the top level of `~/.config/belay/config.toml` (or `$XDG_CONFIG_HOME/belay/config.toml` if set). Plain `belay` deploys the defaults plus `desk`. Use `belay -n` to preview, or `belay -p work` to choose `work` for one run without editing local config. With multiple repos, each repo defines the groups that profile adds there. If the local choice is not defined in the repos selected by `-C`, those repos use their defaults; an unknown `-p` is an error.
+
+### Migrate legacy config
+
+These settings still work, but belay warns on stderr when it reads them.
+
+| Deprecated spelling | Use instead |
+| --- | --- |
+| `when.hostname` | Include the group in a repo profile's `with` and set `profile = "NAME"` in the machine's local config. |
+| Profile `packages` | Mark packages that aren't for every machine as `[optional.GROUP]`; add the wanted groups with `[profiles.NAME]` and `with = ["GROUP"]` in the repo config. |
+| Profile `repos` | Set top-level `repos = ["PATH", ...]` in local config, or pass `-C PATH` for one run. |
+| Local `[profiles.NAME]` | Define it in `.belay/config.toml`; keep only `profile = "NAME"` for the choice in local config. |
+| Top-level local `repo = "PATH"` | Set top-level `repos = ["PATH"]` in local config. |
+
+Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config.toml` walking up, else the git root if it holds at least one package. With none of these, belay stops with exit code `2`; it never treats the current directory as a repo. The target home, and any directory above it, is never accepted as a repo.
 
 ## Multiple repos
 
@@ -127,9 +144,9 @@ Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config
 
 A link into a repo is belay's when it points to a deployable package entry, generated output, or a configured source (including their descendants), or when its destination in the repo has disappeared. Repo aliases count as the same repo. A link to the repo itself or its docs is foreign unless configured. External sources are managed only at their exact configured targets. A run never prunes links owned by a repo outside the run.
 
-Folding covers exactly the repos in the run. Switching repo sets (for example a profile that lists only one of them, or a bare `-C`) can therefore turn a previously folded directory into a real-directory conflict: `~/.config/nvim` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
+Folding covers exactly the repos in the run. Switching repo sets (for example, using `-C` to run just one of them) can therefore turn a previously folded directory into a real-directory conflict: `~/.config/nvim` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
 
-Top-level local `[links]` belong to the machine, not a repo. They are planned once across the selected repo set and deploy when no positional package or group names are given, even when a profile selects packages. Their sources must be absolute or `~/...` (relative to the deployment home); move any old repo-relative entries to `[projects."PATH".links]`. An existing foreign symlink pointing elsewhere or a real file or directory at a machine-wide target is a conflict, not a takeover. A machine-wide link and a repo or project link cannot claim the same target.
+Top-level local `[links]` belong to the machine, not a repo. They are planned once across the selected repo set and deploy when no positional package or group names are given. Their sources must be absolute or `~/...` (relative to the deployment home); move any old repo-relative entries to `[projects."PATH".links]`. An existing foreign symlink pointing elsewhere or a real file or directory at a machine-wide target is a conflict, not a takeover. A machine-wide link and a repo or project link cannot claim the same target.
 
 Use `[projects."PATH".links]` for links that should only apply with a specific repo or to override a link declared by that repo without touching its committed config.
 
@@ -157,7 +174,7 @@ belay unlink -n demo work    # preview package demo and optional group work
 belay unlink demo work
 ```
 
-- Name at least one package or group. `-C` and `--profile` scope the repos as usual, but profile package lists, profile `with` entries, and automatic `when` matches do not add anything to the unlink selection. `--with`, `--adopt`, `--backup`, and `--no-prune` do not apply to unlink.
+- Name at least one package or group. `-C` scopes the repos. Neither a profile nor an automatic `when` match adds anything to the unlink selection.
 - Links for other packages and groups are left alone. Real files and foreign symlinks are never removed. Naming a group can remove its explicit links if they still point at the configured source; it does not remove top-level machine-wide `[links]`.
 - An empty directory can be removed only if belay marked it when it created it. Pre-existing directories and directories from older deployments without that mark are left alone, even if empty. If the filesystem cannot store the mark, belay leaves the directory in place.
 - `-n` and `--json` work as for deployment. Exit codes: `0` success or nothing to remove, `1` removals pending (`-n`), `2` conflicts or errors.
@@ -239,9 +256,9 @@ belay completion (zsh|bash|fish)
       --home DIR           target home (default: $HOME)
   -w, --with GROUP         deploy an optional group (repeatable; all = every
                            group)
-  -p, --profile NAME       active profile (default: the local config's profile)
-      --local-config FILE  local config (default:
-                           $XDG_CONFIG_HOME/belay/config.toml)
+  -p, --profile NAME       select a repo-defined profile for this run
+      --local-config FILE  local config (~/.config/belay/config.toml or
+                           $XDG_CONFIG_HOME/belay/config.toml if set)
       --no-local           skip the local config
       --no-foreign         doctor: hide foreign links
   -n, --check              dry run: print the plan; exit 1 if anything would
@@ -260,9 +277,7 @@ belay completion (zsh|bash|fish)
       --version            print the version
 ```
 
-With no positional names or `--with`, `belay` makes managed links match the current selection. Use `-n` to preview removals or `--no-prune` to keep stale links. Positional names and `--with` are additive operations: they can install or repair the selected links but do not clean up or displace unselected packages. A profile’s `packages` is an explicit narrowing for that repo, not a request to remove its other packages.
-
-Positional names or profile `packages` replace the default selection. Groups from `--with` or a profile’s `with` list are added whether the selection is default or explicit. For example, `belay -w work nvim` selects `nvim` and the `work` group, not the other default packages. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
+Plain `belay` selects the default packages and the groups enabled for the machine, then makes managed links match: links outside that selection are removed. Use `-n` to preview or `--no-prune` to keep them. Naming packages or groups selects those instead of the defaults, and `--with` adds a group; both only install or repair links and never remove or displace another package's. The active profile's `with` groups are added either way. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
 
 Flags go before or after the command and names, so `belay nvim -n` and `belay -n status` work; `--` ends them. A flag that a command would not use, such as `status --check`, is an error (exit `2`). `belay COMMAND --help` lists what each command takes.
 

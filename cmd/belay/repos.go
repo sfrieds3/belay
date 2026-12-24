@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/sfrieds3/belay/internal/manifest"
 	"github.com/sfrieds3/belay/internal/plan"
@@ -154,28 +157,39 @@ func repoRoot(path, home string) (string, error) {
 	return abs, nil
 }
 
+type repoRunOptions struct {
+	home          string
+	explicitRepos bool
+	warn          func(*manifest.Config)
+	report        func(error)
+}
+
 // repoRuns loads each repo's config, merges the local config (globally and
 // per-repo), and applies the active profile's selection.
-func repoRuns(roots []string, local *manifest.Config, profile, home string, report func(error)) ([]repoRun, error) {
+func repoRuns(roots []string, local *manifest.Config, profile string, opts repoRunOptions) ([]repoRun, error) {
 	repoLocal := local
 	if local != nil {
 		cfg := *local
 		cfg.Links = nil // Machine-wide links go to the layout, not each repo.
+		if opts.explicitRepos {
+			cfg.Shared = nil // Keep unscoped shared separate so only unmatched local entries can be ignored.
+		}
 		repoLocal = &cfg
 	}
 	runs := make([]repoRun, 0, len(roots))
 	for _, root := range roots {
 		cfg, err := manifest.Load(filepath.Join(root, manifest.RepoConfigRel))
 		if err != nil {
-			if report == nil {
+			if opts.report == nil {
 				return nil, err
 			}
-			report(err)
+			opts.report(err)
 			cfg = manifest.Default()
 		}
+		opts.warn(cfg)
 		cfg.Merge(repoLocal)
 		if local != nil {
-			cfg.Merge(local.ProjectFor(root, home))
+			cfg.Merge(local.ProjectFor(root, opts.home))
 		}
 		prof := repoProfile(cfg, local, profile)
 		runs = append(runs, repoRun{Root: root, Config: cfg, With: prof.With, Packages: prof.Packages})
@@ -197,20 +211,69 @@ func repoProfile(cfg, local *manifest.Config, name string) manifest.Profile {
 	return prof
 }
 
-// profileDefined reports whether the active profile exists in the local config
-// or any repo config.
-func profileDefined(name string, local *manifest.Config, runs []repoRun) bool {
+type profileChoice struct {
+	name, localPath string // empty localPath means the choice was not from local config
+}
+
+func chooseProfile(flagValue, localPath string, local *manifest.Config) profileChoice {
+	if flagValue == "" && local != nil {
+		return profileChoice{name: local.Profile, localPath: localPath}
+	}
+	return profileChoice{name: flagValue}
+}
+
+func (p profileChoice) validate(local *manifest.Config, runs []repoRun, explicitRepos bool) error {
+	if p.name == "" || p.localPath != "" && explicitRepos {
+		return nil // A machine's default profile need not exist in a different repo set.
+	}
+	profiles := map[string]manifest.Profile{}
 	if local != nil {
-		if _, ok := local.Profiles[name]; ok {
-			return true
-		}
+		maps.Copy(profiles, local.Profiles)
 	}
 	for _, r := range runs {
-		if _, ok := r.Config.Profiles[name]; ok {
-			return true
+		maps.Copy(profiles, r.Config.Profiles)
+	}
+	if _, ok := profiles[p.name]; ok {
+		return nil
+	}
+	choices := make([]string, 0, len(profiles))
+	for name := range profiles {
+		choices = append(choices, fmt.Sprintf("%q", name))
+	}
+	sort.Strings(choices)
+	available := strings.Join(choices, ", ")
+	if len(choices) == 0 {
+		available = "none; define [profiles.NAME] in .belay/config.toml"
+	}
+	source := "-p/--profile"
+	if p.localPath != "" {
+		source = fmt.Sprintf("profile in %q", p.localPath)
+	}
+	return fmt.Errorf("unknown profile %q (from %s); available profiles: %s", p.name, source, available)
+}
+
+// configWarnings gives each invocation one warning per deprecated spelling.
+// Warnings are independent of errors (in particular, doctor findings).
+func configWarnings(stderr io.Writer) func(*manifest.Config) {
+	seen := map[string]bool{}
+	return func(c *manifest.Config) {
+		if stderr == nil {
+			return
+		}
+		for _, note := range c.Deprecations() {
+			if !seen[note] {
+				fmt.Fprintln(stderr, "belay: warning: "+note)
+				seen[note] = true
+			}
 		}
 	}
-	return false
+}
+
+func explicitRepoShared(dirs []string, c *manifest.Config) []string {
+	if len(dirs) > 0 && c != nil {
+		return c.Shared
+	}
+	return nil
 }
 
 func localLinks(c *manifest.Config) map[string]string {

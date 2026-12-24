@@ -33,26 +33,32 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 
 	var local *manifest.Config
 	var err error
+	localPath := localConfigPath(localConfig)
+	warn := configWarnings(stderr)
 	if !noLocal {
-		if local, err = manifest.LoadLocal(localConfigPath(localConfig)); err != nil {
+		if local, err = manifest.LoadLocal(localPath); err != nil {
 			return fail(err.Error())
 		}
 	}
-	active := profile
-	if active == "" && local != nil {
-		active = local.Profile
-	}
+	warn(local)
+	active := chooseProfile(profile, localPath, local)
 	cfgHome := configHome()
-	roots, err := repoRoots(dirs, local, active, cfgHome, targetHome(home), nil)
+	roots, err := repoRoots(dirs, local, active.name, cfgHome, targetHome(home), nil)
 	if err != nil {
 		return fail(err.Error())
 	}
 	if len(roots) > 1 && hasGroupLinks(local) {
 		return fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
 	}
-	runs, err := repoRuns(roots, local, active, cfgHome, nil)
+	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
 	if err != nil {
 		return fail(err.Error())
+	}
+	// Add uses the profile to resolve repos, not to select packages.
+	if profile != "" {
+		if err := active.validate(local, runs, len(dirs) > 0); err != nil {
+			return fail(err.Error())
+		}
 	}
 	if home == "" {
 		home = os.Getenv("HOME")
@@ -94,13 +100,14 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 		return fail(err.Error())
 	}
 	p, err := plan.Build(plan.Options{
-		Repos:      specs,
-		Home:       home,
-		LocalLinks: localLinks(local),
-		Packages:   []string{pkg},
-		NoPrune:    true,
-		Pending:    &plan.Pending{Target: target, Source: source},
-		Vars:       vars,
+		Repos:       specs,
+		Home:        home,
+		LocalLinks:  localLinks(local),
+		LocalShared: explicitRepoShared(dirs, local),
+		Packages:    []string{pkg},
+		NoPrune:     true,
+		Pending:     &plan.Pending{Target: target, Source: source},
+		Vars:        vars,
 	})
 	if err != nil {
 		return fail(err.Error())

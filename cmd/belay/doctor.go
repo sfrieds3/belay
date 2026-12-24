@@ -19,14 +19,14 @@ type doctorOptions struct {
 	noLocal, noForeign, quiet  bool
 }
 
-func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), opts doctorOptions) int {
+func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), warn func(*manifest.Config), opts doctorOptions) int {
 	if len(args) != 0 {
 		fail("doctor does not take package or group arguments")
 		return 2
 	}
 	problems := map[string]bool{}
 	report := func(err error) { problems[err.Error()] = true }
-	usable := inspectDeployment(opts, report)
+	usable := inspectDeployment(opts, warn, report)
 	if len(problems) == 0 {
 		if !opts.quiet {
 			fmt.Fprintln(stdout, out.green("belay: no layout problems found"))
@@ -44,8 +44,8 @@ func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), 
 
 // inspectDeployment reports every problem it finds. It returns false when there
 // is no repo to inspect.
-func inspectDeployment(opts doctorOptions, report func(error)) bool {
-	roots, runs, local := doctorRepos(opts, report)
+func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report func(error)) bool {
+	roots, runs, local := doctorRepos(opts, warn, report)
 	vars := render.CheckVars(report, varsDirs(roots, opts.localConfig, opts.noLocal)...)
 	if len(roots) == 0 {
 		return false
@@ -64,27 +64,26 @@ func inspectDeployment(opts doctorOptions, report func(error)) bool {
 		return true
 	}
 	if len(runs) > 0 || len(localLinks(local)) > 0 {
-		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars}, report)
+		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(opts.dirs, local), Vars: vars}, report)
 		reportLayout(layout, home, opts.noForeign, report)
 	}
 	return true
 }
 
-func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun, *manifest.Config) {
+func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(error)) ([]string, []repoRun, *manifest.Config) {
 	var local *manifest.Config
+	localPath := localConfigPath(opts.localConfig)
 	if !opts.noLocal {
 		var err error
-		local, err = manifest.LoadLocal(localConfigPath(opts.localConfig))
+		local, err = manifest.LoadLocal(localPath)
 		if err != nil {
 			report(err)
 		}
 	}
-	active := opts.profile
-	if active == "" && local != nil {
-		active = local.Profile
-	}
+	warn(local)
+	active := chooseProfile(opts.profile, localPath, local)
 	cfgHome := configHome()
-	roots, err := repoRoots(opts.dirs, local, active, cfgHome, targetHome(opts.home), report)
+	roots, err := repoRoots(opts.dirs, local, active.name, cfgHome, targetHome(opts.home), report)
 	if err != nil {
 		report(err)
 	}
@@ -92,12 +91,12 @@ func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun, *
 		report(fmt.Errorf("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos"))
 		local = withoutGroupLinks(local)
 	}
-	runs, err := repoRuns(roots, local, active, cfgHome, report)
+	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(opts.dirs) > 0, warn: warn, report: report})
 	if err != nil {
 		report(err)
 	}
-	if active != "" && !profileDefined(active, local, runs) {
-		report(fmt.Errorf("unknown profile %q", active))
+	if err := active.validate(local, runs, len(opts.dirs) > 0); err != nil {
+		report(err)
 	}
 	return roots, runs, local
 }
