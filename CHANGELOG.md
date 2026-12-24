@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.16.0](https://github.com/sfrieds3/belay/compare/v0.15.1...v0.16.0) (2026-12-24)
+
+
+### Features
+
+* **plan:** deploy opted-in non-dot top-level entries ([#73](https://github.com/sfrieds3/belay/issues/73)) ([ba31148](https://github.com/sfrieds3/belay/commit/ba31148d1e04ea910cbac5a0a07d1a01bf55e0c4))
+
+
+### Bug Fixes
+
+* **apply:** fall back to a copy when a move crosses filesystems ([#48](https://github.com/sfrieds3/belay/issues/48)) ([c1e8092](https://github.com/sfrieds3/belay/commit/c1e809273cdcbcee4ee3278c1cb0182d0753c7d1)), refs [#14](https://github.com/sfrieds3/belay/issues/14)
+* **config:** stop suggesting deprecated links in the group links error ([#103](https://github.com/sfrieds3/belay/issues/103)) ([d8c2f20](https://github.com/sfrieds3/belay/commit/d8c2f204135a2a6e3b4891d3c9a61ede84edf592))
+
 ## [0.15.1](https://github.com/sfrieds3/belay/compare/v0.15.0...v0.15.1) (2026-12-24)
 
 
