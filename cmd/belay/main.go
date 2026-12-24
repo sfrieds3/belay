@@ -52,6 +52,10 @@ Usage:
   belay vars [flags]
   belay completion (zsh|bash|fish)
 
+Flags go before or after the command and names; -- ends them, so
+belay -- status deploys a package named status. Each command takes only the
+flags that affect it; see belay COMMAND --help.
+
 Flags:
   -C, --dir DIR            repo root to run (repeatable; default: the repos in
                            the local config, else the .belay/config.toml or git
@@ -85,8 +89,7 @@ Diff prints the plan's content changes as unified diffs without changing files.
 Status reports installed links and deployment issues without changing files.
 Doctor reports layout problems across all packages and groups without writing.
 Unlink removes links for explicitly named packages or groups. The profile can
-scope repos but does not select packages or groups. Unlink does not accept
---with, --adopt, --backup, or --no-prune; use -n to preview removals.
+scope repos but does not select packages or groups; use -n to preview removals.
 Add moves one file or directory from home into a package (dot- renamed) and
 links it; see belay add --help.
 Render prints what a template (.tmpl entry) deploys, addressed by target path
@@ -111,28 +114,9 @@ func (s *stringList) Set(v string) error {
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	// Handle subcommands before flag parsing.
-	if len(args) > 0 && args[0] == "completion" {
-		if err := cmdCompletion(args[1:], stdout); err != nil {
-			fmt.Fprintf(stderr, "belay: %v\n", err)
-			return 2
-		}
-		return 0
-	}
-	if len(args) > 0 && args[0] == "add" {
-		return cmdAdd(args[1:], stdout, stderr)
-	}
-
-	var command string
-	if len(args) > 0 {
-		switch args[0] {
-		case "diff", "status", "doctor", "unlink", "render", "vars":
-			command, args = args[0], args[1:]
-		}
-	}
 	fs := flag.NewFlagSet("belay", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprint(stderr, usageText) }
+	fs.Usage = func() {} // printed below, once the command is known
 
 	var (
 		dirs        stringList
@@ -152,54 +136,63 @@ func run(args []string, stdout, stderr io.Writer) int {
 		showVer     bool
 		color       string
 	)
-	fs.Var(&dirs, "C", "repo root")
-	fs.Var(&dirs, "dir", "repo root")
-	fs.StringVar(&home, "home", "", "target home")
-	if command != "unlink" && command != "doctor" {
-		fs.Var(&with, "w", "deploy an optional group")
-		fs.Var(&with, "with", "deploy an optional group")
-		fs.BoolVar(&noPrune, "no-prune", false, "skip pruning")
-		fs.BoolVar(&adopt, "adopt", false, "adopt existing targets into the repo")
-	}
-	if command == "" || command == "diff" {
-		fs.BoolVar(&backup, "backup", false, "move conflicting link targets aside before linking")
-	}
-	fs.StringVar(&profile, "p", "", "active profile")
-	fs.StringVar(&profile, "profile", "", "active profile")
-	fs.StringVar(&localConfig, "local-config", "", "local config file")
+	// Every flag is registered for every command; the command table in
+	// commands.go says which ones each command accepts.
+	fs.Var(&dirs, "C", "repo root `DIR` (repeatable)")
+	fs.Var(&dirs, "dir", "repo root `DIR` (repeatable)")
+	fs.StringVar(&home, "home", "", "target home `DIR` (default: $HOME)")
+	fs.Var(&with, "w", "deploy an optional `GROUP` (repeatable; all = every group)")
+	fs.Var(&with, "with", "deploy an optional `GROUP` (repeatable; all = every group)")
+	fs.BoolVar(&noPrune, "no-prune", false, "do not remove stale links")
+	fs.BoolVar(&adopt, "adopt", false, "adopt existing real files and directories into the repo")
+	fs.BoolVar(&backup, "backup", false, "move conflicting link targets aside before linking")
+	fs.StringVar(&profile, "p", "", "active profile `NAME`")
+	fs.StringVar(&profile, "profile", "", "active profile `NAME` (default: the local config's profile)")
+	fs.StringVar(&localConfig, "local-config", "", "local config `FILE`")
 	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
-	if command == "doctor" {
-		fs.BoolVar(&noForeign, "no-foreign", false, "hide foreign links")
-	}
-	if command != "doctor" {
-		fs.BoolVar(&check, "n", false, "dry run")
-		fs.BoolVar(&check, "check", false, "dry run")
-		fs.BoolVar(&jsonOutput, "json", false, "print the deploy or unlink plan/result as JSON")
-		fs.BoolVar(&namesOnly, "names", false, "print package and group names")
-	}
+	fs.BoolVar(&noForeign, "no-foreign", false, "hide foreign links")
+	fs.BoolVar(&check, "n", false, "dry run")
+	fs.BoolVar(&check, "check", false, "dry run: print the plan; exit 1 if anything would change")
+	fs.BoolVar(&jsonOutput, "json", false, "print the result as JSON")
+	fs.BoolVar(&namesOnly, "names", false, "print package and group names (for completion)")
 	fs.BoolVar(&quiet, "q", false, "quiet")
-	fs.BoolVar(&quiet, "quiet", false, "quiet")
-	fs.StringVar(&color, "color", string(colorAuto), "color output: auto, always, never")
-	fs.BoolVar(&showVer, "version", false, "print version")
+	fs.BoolVar(&quiet, "quiet", false, "only print changes and errors")
+	fs.StringVar(&color, "color", string(colorAuto), "color output `WHEN`: auto, always, never (default auto)")
+	fs.BoolVar(&showVer, "version", false, "print the version")
 	var diffOutput, showValues bool
-	if command == "render" {
-		fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
-	}
-	if command == "vars" {
-		fs.BoolVar(&showValues, "show", false, "show variable values")
-	}
+	fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
+	fs.BoolVar(&showValues, "show", false, "show values (they may be secrets)")
 
-	if command == "unlink" || command == "render" {
-		args = interspersed(fs, args)
-	}
-	if err := fs.Parse(args); err != nil {
+	cmd, args, err := parseArgs(fs, args)
+	if err != nil {
+		printHelp(stderr, fs, cmd)
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if jsonOutput && (command == "status" || command == "diff" || namesOnly || showVer) {
-		fmt.Fprintln(stderr, "belay: --json is only for deploy or unlink, not status, diff, --names, or --version")
+	command := cmd.name
+	if name := rejectedFlag(fs, cmd); name != "" {
+		label := command
+		if label == "" {
+			label = "deploy"
+		}
+		fmt.Fprintf(stderr, "belay: %s does not accept %s (see %s --help)\n", label, name, strings.TrimSpace("belay "+command))
+		return 2
+	}
+	if command == "completion" {
+		if err := cmdCompletion(args, stdout); err != nil {
+			fmt.Fprintf(stderr, "belay: %v\n", err)
+			return 2
+		}
+		return 0
+	}
+	if jsonOutput && (namesOnly || showVer) {
+		fmt.Fprintln(stderr, "belay: --json cannot be combined with --names or --version")
+		return 2
+	}
+	if jsonOutput && diffOutput {
+		fmt.Fprintln(stderr, "belay: --diff cannot be combined with --json")
 		return 2
 	}
 	if adopt && backup {
@@ -221,18 +214,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	out := newPainter(stdout, mode)
 	errs := newPainter(stderr, mode)
 	fail := func(msg string) { fmt.Fprintln(stderr, errs.red("belay: "+msg)) }
+	if command == "add" {
+		if len(args) != 2 {
+			printHelp(stderr, fs, cmd)
+			return 2
+		}
+		return cmdAdd(args[0], args[1], addOptions{
+			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, check: check, quiet: quiet,
+		}, stdout, stderr, out, errs)
+	}
 	if command == "doctor" {
-		return runDoctor(fs, stdout, out, fail, doctorOptions{
+		return runDoctor(args, stdout, out, fail, doctorOptions{
 			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, noForeign: noForeign, quiet: quiet,
 		})
 	}
-	if command == "unlink" && !namesOnly && fs.NArg() == 0 {
+	if command == "unlink" && !namesOnly && len(args) == 0 {
 		fail("unlink requires at least one package or optional group")
 		return 2
 	}
 
 	var local *manifest.Config
-	var err error
 	if !noLocal {
 		if local, err = manifest.LoadLocal(localConfigPath(localConfig)); err != nil {
 			fail(err.Error())
@@ -290,7 +291,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	positional := fs.Args()
+	positional := args
 	if command == "render" || command == "vars" {
 		// Their arguments name targets or packages to print, not a selection.
 		positional = nil
@@ -308,7 +309,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "status":
 		return runStatus(stdout, out, fail, opts, quiet)
 	case "render":
-		if err := cmdRender(stdout, opts, home, fs.Args(), diffOutput, jsonOutput); err != nil {
+		if err := cmdRender(stdout, opts, home, args, diffOutput, jsonOutput); err != nil {
 			fail(err.Error())
 			return 2
 		}

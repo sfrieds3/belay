@@ -251,6 +251,8 @@ With no positional names or `--with`, `belay` makes managed links match the curr
 
 Positional names or profile `packages` replace the default selection. Groups from `--with` or a profile’s `with` list are added whether the selection is default or explicit. For example, `belay -w work nvim` selects `nvim` and the `work` group, not the other default packages. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
 
+Flags go before or after the command and names, so `belay nvim -n` and `belay -n status` work; `--` ends them. A flag that a command would not use, such as `status --check`, is an error (exit `2`). `belay COMMAND --help` lists what each command takes.
+
 Output is one line per action: `+` create, `~` relink, migrate, or render, `>` adopt or back up, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt or back up, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
 
 Exit codes: `0` ok or in sync, `1` changes pending (`--check`), `2` conflicts or errors. See below for `status` and `doctor`.
@@ -286,7 +288,7 @@ belay status -C ~/dotfiles -C ~/work-dotfiles --profile work
 
 The inventory covers every package of the supplied repos, including packages not selected by the profile or positional names. Links that a plain run would prune are drift, even if they still work. Status checks direct entries in home, layout directories, and previously created directories marked by belay, without descending through symlinks or searching unrelated unmarked directories. It reports foreign links in those layout directories and at planned paths, as well as foreign links into a supplied repo directly in home, but not unrelated home symlinks. Outside home it checks only explicit config link targets. Links into repos omitted from the run are foreign; healthy foreign links are informational unless they block the plan.
 
-The action list uses the same repo, profile, package, and group selection as deployment, and respects `--no-prune`. `--adopt` does not hide conflicts in status, and `--quiet` hides healthy managed links and the summary. Exit codes: `0` in sync, `1` drift, dangling links, or missing config sources, `2` conflicts or errors. To deploy a package named `status`, use `belay -- status`.
+The action list uses the same repo, profile, package, and group selection as deployment, and respects `--no-prune`. Status does not take `--adopt` or `--check`. `--quiet` hides healthy managed links and the summary. Exit codes: `0` in sync, `1` drift, dangling links, or missing config sources, `2` conflicts or errors. To deploy a package named `status`, use `belay -- status`.
 
 `belay doctor` reports layout problems in one read-only pass. It checks all packages and optional groups in the resolved repos, not just the ones a profile would deploy. It reports config and vars errors, duplicate targets that are invalid regardless of selection, template failures, blocked placements, foreign or dangling links in the status inventory, and orphaned `.belay/generated` directories. It does not report links or generated files that simply haven't been deployed yet. `--no-foreign` hides foreign links from the inventory, including dangling ones, while still reporting managed links, conflicts, and other findings.
 

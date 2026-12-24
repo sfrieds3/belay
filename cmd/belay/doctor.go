@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -20,8 +19,8 @@ type doctorOptions struct {
 	noLocal, noForeign, quiet  bool
 }
 
-func runDoctor(fs *flag.FlagSet, stdout io.Writer, out painter, fail func(string), opts doctorOptions) int {
-	if fs.NArg() != 0 {
+func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), opts doctorOptions) int {
+	if len(args) != 0 {
 		fail("doctor does not take package or group arguments")
 		return 2
 	}

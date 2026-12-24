@@ -12,7 +12,8 @@ them, and `cmd/belay` is the CLI.
 - Commit messages are conventional commits (`type(scope): description`);
   `just hooks` enables the local commit-msg check.
 - Flag or config changes usually need three places kept in step: the usage text
-  and README, the completion scripts in `cmd/belay`, and tests.
+  and README, the completion scripts in `cmd/belay`, and tests. A flag is registered once in
+  `run` and listed under each command that takes it in `cmd/belay/commands.go`.
 
 ## Invariants
 
