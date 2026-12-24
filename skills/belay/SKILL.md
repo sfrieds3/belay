@@ -98,6 +98,8 @@ overwritten: move the change into the template, or delete the generated file
 to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
 won't render over files git tracks.
 
+**Run a command after deploying:** `[hooks.PACKAGE]` with `post = [...]` (only when belay changed something for the package) or `always = [...]` (every run that selects it). Commands run through `sh -c` in the repo root; previews never run them.
+
 **Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` for a group that should deploy automatically on macOS. Naming packages or groups deploys only those, without the profile's groups; `--with GROUP` adds a group. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 
 **Bring one existing file under management:** `belay add PATH PACKAGE` moves a

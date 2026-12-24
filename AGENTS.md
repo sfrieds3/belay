@@ -12,8 +12,15 @@ them, and `cmd/belay` is the CLI.
 - Commit messages are conventional commits (`type(scope): description`);
   `just hooks` enables the local commit-msg check.
 - Flag or config changes usually need three places kept in step: the usage text
-  and README, the completion scripts in `cmd/belay`, and tests. A flag is registered once in
+  and docs, the completion scripts in `cmd/belay`, and tests. A flag is registered once in
   `run` and listed under each command that takes it in `cmd/belay/commands.go`.
+
+## Docs
+
+`README.md` is the short path: install, quick start, the model, everyday
+commands. Each `docs/` page covers one topic, and `docs/reference.md` holds
+exact rules, config keys, output and exit codes. Put a new edge case in the
+reference, not the README.
 
 ## Invariants
 

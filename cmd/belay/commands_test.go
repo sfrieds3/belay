@@ -145,7 +145,7 @@ func TestCommandHelp(t *testing.T) {
 }
 
 // Help stays scannable: no line wraps in an 80-column terminal, and the top
-// level names every command. The README shows the same text.
+// level names every command. The reference page shows the same text.
 func TestHelpLayout(t *testing.T) {
 	for _, c := range commands {
 		_, _, help := exec(t, c.name, "--help")
@@ -160,8 +160,8 @@ func TestHelpLayout(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(readFile(t, filepath.Join("..", "..", "README.md")), "```\n"+usageText+"```\n") {
-		t.Error("the README usage block differs from belay --help")
+	if !strings.Contains(readFile(t, filepath.Join("..", "..", "docs", "reference.md")), "```\n"+usageText+"```\n") {
+		t.Error("the docs/reference.md usage block differs from belay --help")
 	}
 }
 
