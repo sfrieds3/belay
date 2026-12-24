@@ -138,17 +138,9 @@ with = ["desk"]
 
 **Pick the profile on the machine**: set `profile = "work"` at the top level of `~/.config/belay/config.toml` (or `$XDG_CONFIG_HOME/belay/config.toml` if set). Plain `belay` deploys the defaults plus `desk`. Use `belay -n` to preview, or `belay -p work` to choose `work` for one run without editing local config. With multiple repos, each repo defines the groups that profile adds there. If the local choice is not defined in the repos selected by `-C`, those repos use their defaults; an unknown `-p` is an error.
 
-### Migrate legacy config
+### Removed settings
 
-These settings still work, but belay warns on stderr when it reads them.
-
-| Deprecated spelling | Use instead |
-| --- | --- |
-| `when.hostname` | Include the group in a repo profile's `with` and set `profile = "NAME"` in the machine's local config. |
-| Profile `packages` | Mark packages that aren't for every machine as `[optional.GROUP]`; add the wanted groups with `[profiles.NAME]` and `with = ["GROUP"]` in the repo config. |
-| Profile `repos` | Set top-level `repos = ["PATH", ...]` in local config, or pass `-C PATH` for one run. |
-| Local `[profiles.NAME]` | Define it in `.belay/config.toml`; keep only `profile = "NAME"` for the choice in local config. |
-| Top-level local `repo = "PATH"` | Set top-level `repos = ["PATH"]` in local config. |
+`when.hostname`, profile `packages`, profile `repos`, local `[profiles.NAME]` tables and the local `repo` key are removed. belay stops before changing anything and names the file, each removed setting and its replacement; `belay doctor` reports the same. One difference when you move `repo` to `repos`: `repos` wins over a `.belay/config.toml` found by walking up, which `repo` did not.
 
 Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config.toml` walking up, else the git root if it holds at least one package. With none of these, belay stops with exit code `2`; it never treats the current directory as a repo. The target home, and any directory above it, is never accepted as a repo.
 
@@ -360,7 +352,7 @@ The action list uses the same repo, profile, package, and group selection as dep
 belay doctor -C ~/dotfiles -C ~/work-dotfiles
 ```
 
-Doctor uses the same repo, profile, local config, and home flags as status. If a config or vars file can't be loaded, checks continue with the readable inputs; for example, use `-C` to include repos that an invalid local config can no longer name. Exit codes: `0` no problems found, `1` findings on stderr, `2` invalid invocation. `--quiet` suppresses the clean summary. To deploy a package named `doctor`, use `belay -- doctor`.
+Doctor uses the same repo, profile, local config, and home flags as status. If a config or vars file can't be loaded, checks continue with the readable inputs; for example, use `-C` to include repos that an invalid local config can no longer name. A config with removed settings is the exception: doctor reports them and skips the layout checks, which would be wrong without those settings. Exit codes: `0` no problems found, `1` findings on stderr, `2` invalid invocation. `--quiet` suppresses the clean summary. To deploy a package named `doctor`, use `belay -- doctor`.
 
 ## Completion
 

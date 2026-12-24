@@ -84,7 +84,7 @@ Then `belay` runs both as one folded plan, so both may contribute to
 with = ["desk"]
 ```
 
-Pick it on the machine: put `profile = "work"` at the top level of the local config (`~/.config/belay/config.toml`, or `$XDG_CONFIG_HOME/belay/config.toml` if set), or run `belay init -p work REPO`. Plain `belay` then deploys the defaults plus `desk` and removes managed links outside that selection; preview with `belay -n`, keep them with `--no-prune`, or override the choice for one run with `-p NAME`. Naming packages or groups or passing `--with` only adds or repairs links. With multiple repos, each repo defines what the profile adds there. `-C` can run a repo that doesn't define the local choice; an unknown `-p` still fails. For older settings, use the README's [migration table](https://github.com/sfrieds3/belay#migrate-legacy-config).
+Pick it on the machine: put `profile = "work"` at the top level of the local config (`~/.config/belay/config.toml`, or `$XDG_CONFIG_HOME/belay/config.toml` if set), or run `belay init -p work REPO`. Plain `belay` then deploys the defaults plus `desk` and removes managed links outside that selection; preview with `belay -n`, keep them with `--no-prune`, or override the choice for one run with `-p NAME`. Naming packages or groups or passing `--with` only adds or repairs links. With multiple repos, each repo defines what the profile adds there. `-C` can run a repo that doesn't define the local choice; an unknown `-p` still fails.
 
 **Per-machine file content (templates):** name a file `*.tmpl` and belay
 renders it with Go `text/template` into `<package>/.belay/generated/`, linking

@@ -54,10 +54,13 @@ them, and `cmd/belay` is the CLI.
   override never masks a package file. Retain shadowed configured sources
   for ownership checks at that exact target.
 - Plain deploys prune owned links outside the current selection, never links
-  from repos outside the run. CLI names, `--with`, and profile `packages`
-  narrow deployment without pruning the narrowed scope. Inventory checks only
-  direct entries in home, known layout directories, and marked directories;
+  from repos outside the run. Runs with CLI names or `--with` only add or
+  repair links; they never prune or displace another owner's. Inventory checks
+  only direct entries in home, known layout directories, and marked directories;
   it never descends through symlinks.
+- A removed setting (`internal/manifest/removed.go`) is an error naming its
+  replacement. No command, `doctor` included, carries on with a config that
+  ignores it.
 - The local config belongs to the user. `belay init` is the only writer: it
   creates the file or adds top-level keys above its contents, and prints the
   edit when that would mean changing a line.

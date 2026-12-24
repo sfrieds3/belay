@@ -112,7 +112,6 @@ type Options struct {
 	// explicit repo runs. They are already merged into each repo's config.
 	LocalInclude map[string][]string
 	// With and Packages are command-line selections applied to every repo.
-	// Packages overrides any per-repo profile packages.
 	With     []string
 	Packages []string
 	// NoPrune keeps stale links in place.
@@ -267,16 +266,10 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) 
 	if err != nil {
 		return nil, err
 	}
-	narrow := map[int]bool{}
-	for i, repo := range opts.Repos {
-		if len(repo.Packages) > 0 {
-			narrow[i] = true
-		}
-	}
 	return &planner{
 		l:               l,
 		home:            l.home,
-		selectionPolicy: selectionPolicy{selected: selected, additive: !opts.Converge, narrow: narrow},
+		selectionPolicy: selectionPolicy{selected: selected, additive: !opts.Converge},
 		planned:         planned,
 		migrating:       map[string]bool{},
 		blocked:         map[string]bool{},
@@ -343,7 +336,7 @@ func (p *planner) actions() ([]Action, error) {
 		}
 	}
 	actions := append(renderActions, deferFailedPlacements(plans, failed)...)
-	if !p.noPrune && !p.additive {
+	if p.mayPrune() {
 		pruned, err := p.prune(failed)
 		if err != nil {
 			return nil, err
@@ -641,7 +634,7 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	return p.backupConflict(link, info, "target exists and is not a symlink")
 }
 
-// A narrowing can repair selected links, but cannot take over a link known
+// An additive run can repair selected links, but cannot take over a link known
 // to belong to a different, unselected package or group.
 func (p *planner) linkChange(link linkEntry, info fs.FileInfo, dest string) (*Action, error) {
 	target, source := link.target, link.source
@@ -668,7 +661,7 @@ func (p *planner) overridesConfigLink(link linkEntry, dest string) bool {
 	return ok && old.config && old.pkg != localLinksOwner
 }
 
-func (p *planner) mayPrune(o owner) bool { return !p.noPrune && !p.additive && !p.narrow[o.repo] }
+func (p *planner) mayPrune() bool { return !p.noPrune && !p.additive }
 
 func (p *planner) replaceAction(target, source string, links map[string]string) *Action {
 	a := &Action{Type: Replace, Target: target, Source: source, Home: p.home, ReplaceLinks: links, Detail: "directory -> link"}
@@ -722,7 +715,7 @@ func (p *planner) canFoldLink(path, dest string) bool {
 	if link, ok := p.planned[path]; ok {
 		return sameDestination(dest, link.source)
 	}
-	return p.l.nodes[path] == nil && p.mayPrune(o)
+	return p.l.nodes[path] == nil && p.mayPrune()
 }
 
 // pathWithin reports whether path is root or below it, lexically.

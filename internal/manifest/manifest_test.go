@@ -34,9 +34,6 @@ dir = "personal"
 	if got := m.Optional["extra"].DirFor("extra"); got != "extra" {
 		t.Fatalf("extra dir = %q", got)
 	}
-	if m.Repo != "" {
-		t.Fatalf("repo = %q", m.Repo)
-	}
 }
 
 func TestDefaults(t *testing.T) {
@@ -80,13 +77,11 @@ dir = "same"`,
 		`[optional.work]
 when = { os = "" }`,
 		`[optional.work]
-when = { hostname = " " }`,
-		`[optional.work]
 when = { host = "box" }`,
 		`[optional.work]
 when = { os = ["linux"] }`,
-		// repo is local-only.
-		`repo = "~/code/dotfiles"`,
+		// repos is local-only.
+		`repos = ["~/code/dotfiles"]`,
 	} {
 		if _, err := manifest.Parse(text); err == nil {
 			t.Fatalf("expected error for %q", text)
@@ -114,7 +109,7 @@ func TestReservedOptionalGroupName(t *testing.T) {
 
 func TestLocalConfig(t *testing.T) {
 	m, err := manifest.ParseLocal(`
-repo = "~/code/dotfiles"
+repos = ["~/code/dotfiles"]
 shared = ["a"]
 
 [optional.work]
@@ -123,8 +118,8 @@ dir = "personal"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Repo != "~/code/dotfiles" {
-		t.Fatalf("repo = %q", m.Repo)
+	if len(m.Repos) != 1 || m.Repos[0] != "~/code/dotfiles" {
+		t.Fatalf("repos = %q", m.Repos)
 	}
 	if got := m.Optional["work"].DirFor("work"); got != "personal" {
 		t.Fatalf("work dir = %q", got)
@@ -141,7 +136,7 @@ dir = "personal"
 
 	// A missing local file is fine.
 	m, err = manifest.LoadLocal(filepath.Join(t.TempDir(), "missing.toml"))
-	if err != nil || m.Repo != "" {
+	if err != nil || len(m.Repos) != 0 {
 		t.Fatalf("missing local = %v %v", m, err)
 	}
 }
@@ -201,24 +196,24 @@ dir = "extra-dir"
 }
 
 func TestMergeCondition(t *testing.T) {
-	repo, err := manifest.Parse("[optional.demo]\nwhen = { os = \"linux\", hostname = \"box\" }")
+	repo, err := manifest.Parse("[optional.demo]\nwhen = { os = \"linux\" }")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		local, goos, hostname string
-		want                  bool
+		local, goos string
+		want        bool
 	}{
-		{local: "dir = 'extra'", goos: "linux", hostname: "box", want: true},
-		{local: "when = { hostname = 'box' }", goos: "darwin", hostname: "box", want: true},
-		{local: "when = {}", goos: "darwin", hostname: "box", want: false},
+		{local: "dir = 'extra'", goos: "linux", want: true},
+		{local: "when = { os = 'darwin' }", goos: "darwin", want: true},
+		{local: "when = {}", goos: "linux", want: false},
 	} {
 		local, err := manifest.ParseLocal("[optional.demo]\n" + tt.local)
 		if err != nil {
 			t.Fatal(err)
 		}
 		repo.Merge(local)
-		if got := repo.Optional["demo"].When.Matches(tt.goos, tt.hostname); got != tt.want {
+		if got := repo.Optional["demo"].When.Matches(tt.goos); got != tt.want {
 			t.Errorf("after merging %q: match = %t, want %t", tt.local, got, tt.want)
 		}
 	}
@@ -293,23 +288,19 @@ func TestMergeLinks(t *testing.T) {
 
 func TestParseProfiles(t *testing.T) {
 	m, err := manifest.Parse(`[profiles.work]
-with = ["work"]
-packages = ["nvim"]`)
+with = ["work"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := m.Profiles["work"]
-	if len(p.With) != 1 || p.With[0] != "work" || len(p.Packages) != 1 || p.Packages[0] != "nvim" {
+	if len(p.With) != 1 || p.With[0] != "work" {
 		t.Fatalf("profile = %+v", p)
 	}
 }
 
-func TestLocalReposProfilesProjects(t *testing.T) {
+func TestLocalReposProjects(t *testing.T) {
 	m, err := manifest.ParseLocal(`repos = ["~/dotfiles", "~/work-dotfiles"]
 profile = "work"
-
-[profiles.work]
-repos = ["~/dotfiles"]
 
 [projects."~/dotfiles"]
 shared = ["ssh"]
@@ -322,9 +313,6 @@ shared = ["ssh"]
 	}
 	if len(m.Repos) != 2 || m.Profile != "work" {
 		t.Fatalf("repos = %v profile = %q", m.Repos, m.Profile)
-	}
-	if got := m.Profiles["work"].Repos; len(got) != 1 || got[0] != "~/dotfiles" {
-		t.Fatalf("profile repos = %v", got)
 	}
 	home := "/home/u"
 	proj := m.ProjectFor("/home/u/dotfiles", home)
@@ -341,8 +329,6 @@ func TestConfigScopeErrors(t *testing.T) {
 	for _, text := range []string{
 		`repos = ["~/x"]`,
 		`profile = "work"`,
-		`[profiles.work]
-repos = ["~/x"]`,
 		`[projects."~/x"]
 shared = ["a"]`,
 	} {
@@ -374,9 +360,6 @@ func TestMergeIgnoresScoping(t *testing.T) {
 	local, err := manifest.ParseLocal(`repos = ["~/x"]
 profile = "work"
 
-[profiles.work]
-with = ["w"]
-
 [projects."~/x"]
 shared = ["s"]
 `)
@@ -384,20 +367,8 @@ shared = ["s"]
 		t.Fatal(err)
 	}
 	cfg.Merge(local)
-	if len(cfg.Repos) != 0 || cfg.Profile != "" || len(cfg.Profiles) != 0 || len(cfg.Projects) != 0 {
+	if len(cfg.Repos) != 0 || cfg.Profile != "" || len(cfg.Projects) != 0 {
 		t.Fatalf("Merge copied scoping keys: %+v", cfg)
-	}
-}
-
-func TestScopedHostnameDeprecation(t *testing.T) {
-	cfg, err := manifest.ParseLocal(`[projects."~/demo".optional.extra.when]
-hostname = 'box'
-`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if notes := cfg.Deprecations(); len(notes) != 1 || !strings.Contains(notes[0], "when.hostname is deprecated") {
-		t.Fatalf("wanted one warning for the project-scoped condition, got %q", notes)
 	}
 }
 

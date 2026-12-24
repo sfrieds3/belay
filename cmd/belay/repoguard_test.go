@@ -123,14 +123,6 @@ func TestHomeIsNeverARepo(t *testing.T) {
 			localConfig(t, `repos = ["~"]`)
 			return nil
 		},
-		"local profile repos": func(t *testing.T, root, home string) []string {
-			localConfig(t, "profile = 'base'\n[profiles.base]\nrepos = ['~']\n")
-			return nil
-		},
-		"local repo": func(t *testing.T, root, home string) []string {
-			localConfig(t, `repo = "~"`)
-			return nil
-		},
 		"repo config found walking up": func(t *testing.T, root, home string) []string {
 			write(t, filepath.Join(home, ".belay", "config.toml"), "")
 			t.Chdir(mkdir(t, filepath.Join(home, "extras")))
@@ -185,8 +177,8 @@ func TestUnusableRepoPaths(t *testing.T) {
 	// An empty -C (an unset shell variable) must not mean the current directory.
 	assertRefused(t, home, link, "empty repo path", "-C", "")
 
-	// A missing repo key would otherwise prune everything linked from it.
+	// A missing local repo would otherwise prune everything linked from it.
 	missing := filepath.Join(root, "missing")
-	localConfig(t, fmt.Sprintf("repo = %q", missing))
+	localConfig(t, fmt.Sprintf("repos = [%q]", missing))
 	assertRefused(t, home, link, missing)
 }

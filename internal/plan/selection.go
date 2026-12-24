@@ -6,16 +6,15 @@ import (
 	"path/filepath"
 )
 
-// selectionPolicy distinguishes an explicit narrowing from a full selection.
-// Profile packages narrow only their repo; CLI names and --with narrow all.
+// selectionPolicy distinguishes an additive run (CLI names or --with) from a
+// complete selection that the machine converges on.
 type selectionPolicy struct {
 	selected map[owner]bool
 	additive bool
-	narrow   map[int]bool
 }
 
 func (s selectionPolicy) protects(o owner) bool {
-	return o.name != "" && !s.selected[o] && (s.additive || s.narrow[o.repo])
+	return s.additive && o.name != "" && !s.selected[o]
 }
 
 func (p *planner) adoptDirectory(target, source string) (*Action, error) {
@@ -43,7 +42,7 @@ func (p *Plan) CheckAdopt(target string) error {
 }
 
 func (s selectionPolicy) protectedLink(i ownership, target string) (string, error) {
-	if !s.additive && len(s.narrow) == 0 {
+	if !s.additive {
 		return "", nil
 	}
 	found := ""
