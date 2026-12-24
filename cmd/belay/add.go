@@ -186,7 +186,7 @@ func cmdAdd(args []string, stdout, stderr io.Writer) int {
 		}
 		return 1
 	}
-	res := apply.Run(p.Actions, roots)
+	res := apply.Run(p, roots)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}

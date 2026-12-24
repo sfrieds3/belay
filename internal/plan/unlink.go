@@ -31,7 +31,7 @@ func Unlink(opts Options) (*Plan, error) {
 	s := unlinkScan{
 		planner: p,
 		inventory: linkInventory{
-			l: p.l, owners: p.l.sourceOwners(),
+			l:    p.l,
 			dirs: directoryScan{home: p.home, checked: map[string]bool{}},
 		},
 		removed:  map[string]bool{},
@@ -43,7 +43,7 @@ func Unlink(opts Options) (*Plan, error) {
 	if err := s.emptyDirs(); err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: s.actions, Packages: p.l.pkgs}, nil
+	return &Plan{Actions: s.actions, Packages: p.l.pkgs, ownership: p.l.ownership}, nil
 }
 
 type unlinkScan struct {
@@ -111,7 +111,7 @@ func (s *unlinkScan) observe(target string, mode os.FileMode) error {
 	expected := (planned && s.selected[link.pkg]) || s.required[target]
 	switch {
 	case mode&os.ModeSymlink != 0:
-		dest, err := resolveLink(target)
+		dest, err := ReadLinkDestination(target)
 		if os.IsNotExist(err) {
 			return nil
 		}
@@ -131,7 +131,8 @@ func (s *unlinkScan) observe(target string, mode os.FileMode) error {
 }
 
 func (s *unlinkScan) selectsLink(target, dest string, link linkEntry) bool {
-	if !s.owns(dest) {
+	o, ok := s.l.ownership.linkOwner(target, dest)
+	if !ok {
 		return false
 	}
 	// Explicit links are never attributed to packages merely because their
@@ -140,8 +141,7 @@ func (s *unlinkScan) selectsLink(target, dest string, link linkEntry) bool {
 		c, ok := s.l.claimant(s.planned, target, dest)
 		return ok && s.selected[c.pkg]
 	}
-	o, ok := s.inventory.linkOwner(target, dest)
-	return ok && s.selected[o]
+	return s.selected[o]
 }
 
 func (s *unlinkScan) conflict(target, detail string) {

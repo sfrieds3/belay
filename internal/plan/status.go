@@ -49,7 +49,7 @@ func Status(opts Options) (*Report, error) {
 // disk, stopping at symlinks. Home is a scan root for repo-owned links, not
 // for unrelated links. Outside home, only explicit config targets are checked.
 func (l *layout) inventory() ([]ObservedLink, error) {
-	s := linkInventory{l: l, owners: l.sourceOwners(), dirs: directoryScan{home: l.home, checked: map[string]bool{}}}
+	s := linkInventory{l: l, dirs: directoryScan{home: l.home, checked: map[string]bool{}}}
 	for dir := range l.inventoryDirs() {
 		if err := s.scanDir(dir); l.stop(err) {
 			return nil, err
@@ -88,26 +88,10 @@ func (l *layout) inventoryDirs() map[string]bool {
 	return parents
 }
 
-// sourceOwners indexes repo and package roots for attributing links by their
-// actual destination, even when it doesn't match today's folded layout.
-func (l *layout) sourceOwners() map[string]owner {
-	owners := make(map[string]owner, len(l.repos)+len(l.pkgs))
-	for i, root := range l.repos {
-		owners[root] = owner{repo: i}
-	}
-	for _, pkg := range l.pkgs {
-		if _, repoRoot := owners[pkg.Dir]; !repoRoot {
-			owners[pkg.Dir] = owner{repo: pkg.Repo, name: pkg.Name}
-		}
-	}
-	return owners
-}
-
 type linkInventory struct {
-	l      *layout
-	owners map[string]owner
-	dirs   directoryScan
-	links  []ObservedLink
+	l     *layout
+	dirs  directoryScan
+	links []ObservedLink
 }
 
 func (s *linkInventory) scanDir(dir string) error {
@@ -159,18 +143,18 @@ func (s *linkInventory) scanExplicitTarget(target string) error {
 }
 
 func (s *linkInventory) add(target string, includeForeign bool) error {
-	dest, err := resolveLink(target)
+	dest, err := ReadLinkDestination(target)
 	if err != nil {
 		return err
 	}
 	link := ObservedLink{Target: target, Destination: dest}
-	if o, ok := s.linkOwner(target, dest); ok {
+	if o, ok := s.l.ownership.linkOwner(target, dest); ok {
 		if o == localLinksOwner {
 			link.Local = true
 		} else {
 			link.Repo, link.Package = s.l.repos[o.repo], o.name
 		}
-	} else if !includeForeign {
+	} else if !includeForeign && !s.l.ownership.inRepo(dest) {
 		return nil
 	}
 	if _, err := os.Stat(target); err != nil {
@@ -181,18 +165,4 @@ func (s *linkInventory) add(target string, includeForeign bool) error {
 	}
 	s.links = append(s.links, link)
 	return nil
-}
-
-func (s *linkInventory) linkOwner(target, dest string) (owner, bool) {
-	if l, ok := s.l.claimant(s.l.links, target, dest); ok {
-		return l.pkg, true // includes explicit links to sources outside the repos
-	}
-	for path := dest; ; path = filepath.Dir(path) {
-		if o, ok := s.owners[path]; ok {
-			return o, true
-		}
-		if filepath.Dir(path) == path {
-			return owner{}, false
-		}
-	}
 }

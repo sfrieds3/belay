@@ -25,7 +25,7 @@ func makeDir(path string) error {
 	return nil
 }
 
-func unlink(a plan.Action, roots []string) error {
+func unlink(a plan.Action, p *plan.Plan) error {
 	real, err := plan.UnlinkParentIsReal(a)
 	if err != nil {
 		return err
@@ -39,5 +39,5 @@ func unlink(a plan.Action, roots []string) error {
 	if a.Source == "" {
 		return fmt.Errorf("refusing to unlink without an expected destination")
 	}
-	return prune(a.Target, roots, a.Source)
+	return prune(a.Target, a.Source, p)
 }

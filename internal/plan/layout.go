@@ -59,6 +59,7 @@ type configLink struct {
 // layout is the fully folded tree for every package of every repo, selected or
 // not.
 type layout struct {
+	ownership ownership
 	repos     []string
 	cfgs      []*manifest.Config
 	home      string
@@ -492,6 +493,9 @@ func (l *layout) walkChildren(ri int, pkg, source, target string, filter func(st
 	if err != nil {
 		return err
 	}
+	if filter != nil {
+		l.ownership.addEntries(source, owner{repo: ri, name: pkg}, alts)
+	}
 	selected, split, err := l.selectAlternates(source, alts)
 	if err != nil {
 		return err
@@ -662,15 +666,16 @@ type RepoSpec struct {
 func buildLayout(opts Options, report func(error)) (*layout, error) {
 	home := opts.Home
 	l := &layout{
-		fs:       newOverlay(opts.Pending),
-		home:     home,
-		nodes:    map[string]*node{},
-		children: map[string][]string{},
-		real:     map[string]bool{home: true},
-		goos:     runtime.GOOS,
-		hostname: machineHostname(),
-		dirs:     map[owner]string{},
-		report:   report,
+		ownership: ownership{roots: map[string]owner{}, packages: map[string]owner{}, sources: map[string]owner{}, explicit: map[string][]configLink{}},
+		fs:        newOverlay(opts.Pending),
+		home:      home,
+		nodes:     map[string]*node{},
+		children:  map[string][]string{},
+		real:      map[string]bool{home: true},
+		goos:      runtime.GOOS,
+		hostname:  machineHostname(),
+		dirs:      map[owner]string{},
+		report:    report,
 	}
 	l.data = render.Machine(home)
 	l.data.Vars = opts.Vars
@@ -687,6 +692,7 @@ func buildLayout(opts Options, report func(error)) (*layout, error) {
 		}
 		l.groups = append(l.groups, groups)
 	}
+	l.indexRepoRoots()
 	for ri, root := range l.repos {
 		if err := l.addRepo(ri, root); err != nil {
 			return nil, err
@@ -708,6 +714,7 @@ func buildLayout(opts Options, report func(error)) (*layout, error) {
 		return nil, err
 	}
 	l.place()
+	l.indexOwnership()
 	return l, nil
 }
 
@@ -959,12 +966,12 @@ func (l *layout) plannedFor(selected map[owner]bool, lenient bool) (map[string]l
 // every candidate of a contested target.
 func (l *layout) claimant(planned map[string]linkEntry, target, dest string) (linkEntry, bool) {
 	for _, c := range l.overlaps[target] {
-		if c.source == dest {
+		if sameDestination(c.source, dest) {
 			return c, true
 		}
 	}
 	link, ok := planned[target]
-	return link, ok && link.source == dest
+	return link, ok && sameDestination(link.source, dest)
 }
 
 func solePkg(n *node) owner {

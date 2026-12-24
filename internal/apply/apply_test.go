@@ -8,6 +8,25 @@ import (
 	"github.com/sfrieds3/belay/internal/plan"
 )
 
+// Build the run's ownership index, then substitute the actions under test.
+func runActions(t *testing.T, actions []plan.Action, roots []string) Result {
+	t.Helper()
+	p := &plan.Plan{}
+	if len(roots) > 0 {
+		repos := make([]plan.RepoSpec, 0, len(roots))
+		for _, root := range roots {
+			repos = append(repos, plan.RepoSpec{Root: root})
+		}
+		var err error
+		p, err = plan.Build(plan.Options{Repos: repos, Home: t.TempDir(), NoPrune: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.Actions = actions
+	return Run(p, roots)
+}
+
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -55,7 +74,7 @@ func TestAdoptDirDropsOwnLinks(t *testing.T) {
 	symlink(t, foreign, filepath.Join(target, "foreign"))
 	write(t, filepath.Join(target, "sub", "new"), "home new")
 
-	res := Run([]plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) > 0 {
 		t.Fatalf("apply errors: %v", res.Errors)
 	}
@@ -94,11 +113,11 @@ func TestAdoptOwnLinkSkipsTypeCheck(t *testing.T) {
 	// A file in the repo where the target holds our link to a directory: the
 	// link is dropped, so it is not a type mismatch.
 	write(t, filepath.Join(source, "x"), "repo x")
-	write(t, filepath.Join(repo, "other", "f"), "other")
-	symlink(t, filepath.Join(repo, "other"), filepath.Join(target, "x"))
+	write(t, filepath.Join(repo, "other", "dot-f"), "other")
+	symlink(t, filepath.Join(repo, "other", "dot-f"), filepath.Join(target, "x"))
 	write(t, filepath.Join(target, "real"), "home real")
 
-	res := Run([]plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) > 0 {
 		t.Fatalf("apply errors: %v", res.Errors)
 	}
@@ -110,15 +129,15 @@ func TestAdoptOwnLinkSkipsTypeCheck(t *testing.T) {
 func TestPruneRefusesForeignAndReal(t *testing.T) {
 	root := t.TempDir()
 	repo := filepath.Join(root, "repo")
-	write(t, filepath.Join(repo, "f"), "f")
+	write(t, filepath.Join(repo, "demo", "dot-f"), "f")
 	real := filepath.Join(root, "home", "real")
 	write(t, real, "real")
 	foreign := filepath.Join(root, "home", "foreign")
 	symlink(t, filepath.Join(root, "elsewhere"), foreign)
 	ours := filepath.Join(root, "home", "ours")
-	symlink(t, filepath.Join(repo, "f"), ours)
+	symlink(t, filepath.Join(repo, "demo", "dot-f"), ours)
 
-	res := Run([]plan.Action{
+	res := runActions(t, []plan.Action{
 		{Type: plan.Prune, Target: real},
 		{Type: plan.Prune, Target: foreign},
 		{Type: plan.Prune, Target: ours},
@@ -145,7 +164,7 @@ func TestReplaceRefusesRealFiles(t *testing.T) {
 	symlink(t, filepath.Join(source, "a"), filepath.Join(target, "a"))
 	write(t, filepath.Join(target, "user"), "user")
 
-	res := Run([]plan.Action{{Type: plan.Replace, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Replace, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) != 1 {
 		t.Fatalf("result = %+v, want 1 error", res)
 	}
@@ -162,7 +181,7 @@ func TestLinkRelativeInsideRepo(t *testing.T) {
 	write(t, outside, "o")
 	home := filepath.Join(root, "home")
 
-	res := Run([]plan.Action{
+	res := runActions(t, []plan.Action{
 		{Type: plan.Create, Target: filepath.Join(home, ".a"), Source: filepath.Join(repo, "pkg", "dot-a")},
 		{Type: plan.Create, Target: filepath.Join(home, ".o"), Source: outside},
 	}, []string{repo})
@@ -189,6 +208,7 @@ func TestRelink(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			home := filepath.Join(root, "home")
+			write(t, filepath.Join(root, "repo", "demo", "dot-f"), "f")
 			target := filepath.Join(home, ".demo")
 			if tc.stale {
 				write(t, target, "keep me")
@@ -196,7 +216,7 @@ func TestRelink(t *testing.T) {
 				symlink(t, filepath.FromSlash("../repo/old"), target)
 			}
 
-			res := Run([]plan.Action{{Type: plan.Relink, Target: target, Source: filepath.Join(root, tc.source)}}, []string{filepath.Join(root, "repo")})
+			res := runActions(t, []plan.Action{{Type: plan.Relink, Target: target, Source: filepath.Join(root, tc.source)}}, []string{filepath.Join(root, "repo")})
 			if (len(res.Errors) != 0) != tc.fails {
 				t.Fatalf("relink = %+v, want failure: %t", res, tc.fails)
 			}
@@ -218,7 +238,7 @@ func TestRelink(t *testing.T) {
 func TestMissingIsNoop(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "home", ".m")
-	res := Run([]plan.Action{{Type: plan.Missing, Target: target, Source: filepath.Join(root, "nope")}}, nil)
+	res := runActions(t, []plan.Action{{Type: plan.Missing, Target: target, Source: filepath.Join(root, "nope")}}, nil)
 	if len(res.Errors) > 0 {
 		t.Fatalf("apply errors: %v", res.Errors)
 	}
@@ -237,7 +257,7 @@ func TestAdoptMissingSourceMovesWhole(t *testing.T) {
 	source := filepath.Join(repo, "demo", "dot-config", "demo")
 	write(t, filepath.Join(target, "a.conf"), "a")
 
-	res := Run([]plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: source}}, []string{repo})
 	if len(res.Errors) > 0 || res.Applied != 1 {
 		t.Fatalf("adopt = %+v", res)
 	}
@@ -257,7 +277,7 @@ func TestUnlinkRevalidatesPlannedDestinationAndParent(t *testing.T) {
 	newDest := filepath.Join(repo, "other", "dot-item")
 	symlink(t, newDest, target)
 	action := plan.Action{Type: plan.UnlinkLink, Target: target, Source: source, Home: home}
-	res := Run([]plan.Action{action}, []string{repo})
+	res := runActions(t, []plan.Action{action}, []string{repo})
 	if len(res.Errors) != 1 {
 		t.Fatalf("wanted refusal to unlink a different package's link: %+v", res)
 	}
@@ -270,7 +290,7 @@ func TestUnlinkRevalidatesPlannedDestinationAndParent(t *testing.T) {
 	outside := filepath.Join(root, "outside")
 	symlink(t, source, filepath.Join(outside, "item"))
 	symlink(t, outside, filepath.Dir(target))
-	res = Run([]plan.Action{action}, []string{repo})
+	res = runActions(t, []plan.Action{action}, []string{repo})
 	if len(res.Errors) != 1 {
 		t.Fatalf("wanted refusal to traverse a symlinked parent: %+v", res)
 	}
@@ -285,7 +305,7 @@ func TestRenderWritesAndPrunes(t *testing.T) {
 	write(t, filepath.Join(gen, "stale", "old"), "old")
 	write(t, filepath.Join(gen, "keep"), "before")
 
-	res := Run([]plan.Action{{
+	res := runActions(t, []plan.Action{{
 		Type:   plan.Render,
 		Target: gen,
 		Files: map[string]plan.RenderFile{
@@ -327,7 +347,7 @@ func TestRenderFailureBlocksDependentLinks(t *testing.T) {
 	// A symlinked subdirectory makes the render fail.
 	symlink(t, home, filepath.Join(gen, "dot-config"))
 	target := filepath.Join(home, ".config")
-	res := Run([]plan.Action{
+	res := runActions(t, []plan.Action{
 		{Type: plan.Render, Target: gen, Files: map[string]plan.RenderFile{"dot-config/x": {Content: []byte("x"), Mode: 0o644}}},
 		{Type: plan.Create, Target: target, Source: filepath.Join(gen, "dot-config")},
 	}, []string{pkg})
@@ -358,7 +378,7 @@ func TestRenderRefusesSymlinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			symlink(t, outside, filepath.Join(pkg, tt.link))
-			res := Run([]plan.Action{{
+			res := runActions(t, []plan.Action{{
 				Type:   plan.Render,
 				Target: filepath.Join(pkg, ".belay", "generated"),
 				Files:  map[string]plan.RenderFile{tt.file: {Content: []byte("x"), Mode: 0o644}},

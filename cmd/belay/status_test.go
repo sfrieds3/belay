@@ -102,14 +102,14 @@ func TestStatusDoesNotScanBehindForeignAncestor(t *testing.T) {
 func TestStatusWrongAndBrokenDestinations(t *testing.T) {
 	repo, home := setupCLI(t)
 	packageDir := filepath.Join(repo, "demo")
-	write(t, filepath.Join(packageDir, "another"), "other")
+	write(t, filepath.Join(packageDir, "dot-another"), "other")
 	if err := os.Symlink("vanished", filepath.Join(packageDir, "dot-broken")); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(packageDir, "dot-correct"), "correct")
 	for target, dest := range map[string]string{
 		".broken":  filepath.Join(packageDir, "dot-broken"),
-		".correct": filepath.Join(packageDir, "another"),
+		".correct": filepath.Join(packageDir, "dot-another"),
 	} {
 		if err := os.Symlink(dest, filepath.Join(home, target)); err != nil {
 			t.Fatal(err)
@@ -118,7 +118,7 @@ func TestStatusWrongAndBrokenDestinations(t *testing.T) {
 	checkStatus(t, 1, []string{"status", "-C", repo, "--home", home, "demo"}, []string{
 		"dangling managed " + repo + " [demo]: ~/.broken", "relink: ~ ~/.correct",
 	}, []string{"relink: ~ ~/.broken", "~/.config"})
-	if dest, err := os.Readlink(filepath.Join(home, ".correct")); err != nil || dest != filepath.Join(packageDir, "another") {
+	if dest, err := os.Readlink(filepath.Join(home, ".correct")); err != nil || dest != filepath.Join(packageDir, "dot-another") {
 		t.Fatalf("status relinked target: %q, %v", dest, err)
 	}
 }
