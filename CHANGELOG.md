@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.15.0](https://github.com/sfrieds3/belay/compare/v0.14.0...v0.15.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** Human-readable link actions now show `TARGET -> SOURCE` when a link is created or repointed. Scripts that parse the old target-only display should use the unchanged `--json` output instead.
+
+### Features
+
+* **config:** clarify where links belong and where they point ([#99](https://github.com/sfrieds3/belay/issues/99)) ([490a270](https://github.com/sfrieds3/belay/commit/490a27073948182f2ea4157dc0a4420ec349f430))
+
 ## [0.14.0](https://github.com/sfrieds3/belay/compare/v0.13.0...v0.14.0) (2026-12-24)
 
 
