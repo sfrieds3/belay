@@ -37,8 +37,10 @@ machine's profile. A missing local config is created and new keys are added
 above an existing one's contents. When that would mean changing existing
 lines, init prints the edit instead.
 
-Exit codes: 0 recorded, 1 would record (-n), 2 errors, or an edit to make by
-hand.
+Exit codes:
+  0  recorded, or already there
+  1  would record (-n)
+  2  errors, or an edit to make by hand
 `},
 	{"add", repoFlags + "home check quiet", `belay add moves one existing file or directory into a package and links it.
 
@@ -50,41 +52,78 @@ It moves to PACKAGE/dot-foo or PACKAGE/dot-config/foo, creating the package if
 needed, and the package is then deployed (like belay PACKAGE, without pruning).
 Nothing moves if that plan has a conflict. Without -C it adds to the repo that
 has PACKAGE, else the only repo of the run.
+
+Exit codes:
+  0  added
+  1  would add (-n)
+  2  conflicts or errors
 `},
 	{"completion", "", `belay completion prints a shell completion script.
 
 Usage:
   belay completion (zsh|bash|fish)
 `},
-	{"diff", repoFlags + "home with no-prune adopt backup quiet", `belay diff prints the plan's content changes as unified diffs without changing files.
+	{"diff", repoFlags + "home with no-prune adopt backup quiet", `belay diff shows what a deploy would change in each file, as unified diffs.
+It changes nothing.
 
 Usage:
   belay diff [flags] [PACKAGE|GROUP...]
+
+Exit codes:
+  0  ok, with or without differences
+  2  conflicts or errors
 `},
-	{"status", repoFlags + "home with no-prune quiet", `belay status reports installed links and deployment issues without changing files.
+	{"status", repoFlags + "home with no-prune quiet", `belay status shows installed links and what a deploy would change. It changes
+nothing.
 
 Usage:
   belay status [flags] [PACKAGE|GROUP...]
+
+Exit codes:
+  0  in sync
+  1  drift, dangling links, or missing link sources
+  2  conflicts or errors
 `},
-	{"doctor", repoFlags + "home quiet no-foreign", `belay doctor reports layout problems across all packages and groups without writing.
+	{"doctor", repoFlags + "home quiet no-foreign", `belay doctor checks every package and group for problems, not only the ones this
+machine deploys. It changes nothing.
 
 Usage:
   belay doctor [flags]
+
+Exit codes:
+  0  no problems found
+  1  problems found
+  2  invalid usage, or no repo to check
 `},
-	{"unlink", repoFlags + "home check quiet json names", `belay unlink removes links for explicitly named packages or groups.
+	{"unlink", repoFlags + "home check quiet json names", `belay unlink removes the links of the packages or groups you name. Files in the
+repo stay, and so do real files and links belay does not manage.
 
 Usage:
   belay unlink [flags] PACKAGE|GROUP...
+
+The profile does not add anything to what you name.
+
+Exit codes:
+  0  removed, or nothing to remove
+  1  would remove (-n)
+  2  conflicts or errors
 `},
 	{"render", repoFlags + "home with json diff", `belay render prints what a template (.tmpl entry) deploys; it writes nothing.
 
 Usage:
   belay render [flags] TARGET|PACKAGE...
+
+TARGET is a deployed path (~/... or absolute). PACKAGE prints every template
+in that package.
 `},
-	{"vars", repoFlags + "home json show", `belay vars lists the merged variable sets, with values redacted unless --show.
+	{"vars", repoFlags + "home json show", `belay vars lists the variables templates can use. Values are hidden unless you
+pass --show.
 
 Usage:
   belay vars [flags]
+
+They come from each repo's .belay/vars, then the vars directory beside the
+local config, which wins.
 `},
 }
 

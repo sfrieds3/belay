@@ -235,42 +235,54 @@ email = "demo@example.com"
 ## Usage
 
 ```
-belay [flags] [PACKAGE|GROUP...]
-belay init [flags] [DIR]
-belay diff [flags] [PACKAGE|GROUP...]
-belay status [flags] [PACKAGE|GROUP...]
-belay doctor [flags]
-belay unlink [flags] PACKAGE|GROUP...
-belay add [flags] PATH PACKAGE
-belay render [flags] TARGET|PACKAGE...
-belay vars [flags]
-belay completion (zsh|bash|fish)
+belay links dotfiles repos into place.
 
-  -C, --dir DIR            repo root to run (repeatable; default: the repos in
-                           the local config, else the .belay/config.toml or git
-                           root with packages found by walking up)
-      --home DIR           target home (default: $HOME)
-  -w, --with GROUP         deploy an optional group (repeatable; all = every
-                           group)
-  -p, --profile NAME       select a repo-defined profile for this run
-      --local-config FILE  local config (~/.config/belay/config.toml or
-                           $XDG_CONFIG_HOME/belay/config.toml if set)
-      --no-local           skip the local config
-      --no-foreign         doctor: hide foreign links
-  -n, --check              dry run: print the plan; exit 1 if anything would
-                           change
-      --no-prune           do not remove stale links
-      --adopt              adopt existing real files and directories into the
-                           repo instead of conflicting
-      --backup             move conflicting link targets aside before linking
-  -q, --quiet              only print changes and errors
-      --json               print the deploy, unlink, render, or vars result as
-                           JSON
-      --diff               render: show a diff instead of the file
-      --show               vars: show values (they may be secrets)
-      --names              print package and group names (for completion)
-      --color WHEN         color output: auto, always, never (default auto)
-      --version            print the version
+Usage:
+  belay [flags] [PACKAGE|GROUP...]
+  belay COMMAND [flags] [ARGS...]
+
+With no names, belay links what this machine's profile selects and removes
+its other links. With names, it links only those and removes nothing.
+
+Commands:
+  init [DIR]                 record a dotfiles repo in the local config
+  add PATH PACKAGE           move a file from home into a package and link it
+  unlink PACKAGE|GROUP...    remove the links of packages or groups
+  status [PACKAGE|GROUP...]  show installed links and what would change
+  diff [PACKAGE|GROUP...]    show content changes as diffs
+  doctor                     check every package for problems
+  render TARGET|PACKAGE...   print what templates deploy
+  vars                       list template variables
+  completion SHELL           print a completion script (zsh, bash, fish)
+
+What to deploy:
+  -C, --dir DIR              use this repo (repeatable)
+  -p, --profile NAME         use this profile for one run
+  -w, --with GROUP           also deploy an optional group (repeatable, or all)
+      --home DIR             deploy into DIR instead of $HOME
+      --local-config FILE    use this local config
+      --no-local             ignore the local config
+
+How to deploy:
+  -n, --check                preview without changing anything
+      --adopt                move existing files into the repo, then link
+      --backup               move existing files aside, then link
+      --no-prune             keep links that would be removed
+
+Output:
+  -q, --quiet                print only changes and errors
+      --json                 print the result as JSON
+      --names                print package and group names
+      --color WHEN           auto, always, or never
+      --version              print the version
+
+Exit codes:
+  0  ok
+  1  changes pending (-n), drift (status), or problems found (doctor)
+  2  conflicts or errors
+
+Run belay COMMAND --help for a command's flags and details.
+To deploy a package named like a command, use --, as in belay -- status.
 ```
 
 Plain `belay` selects the default packages and the groups enabled for the machine, then makes managed links match: links outside that selection are removed. Use `-n` to preview or `--no-prune` to keep them. Naming packages or groups deploys only those, so `belay nvim` leaves out the profile's groups too, and `--with` adds a group; both only install or repair links and never remove or displace another package's. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
@@ -278,8 +290,6 @@ Plain `belay` selects the default packages and the groups enabled for the machin
 Flags go before or after the command and names, so `belay nvim -n` and `belay -n status` work; `--` ends them. A flag that a command would not use, such as `status --check`, is an error (exit `2`). `belay COMMAND --help` lists what each command takes.
 
 Output is one line per action: `+` create, `~` relink, migrate, or render, `>` adopt or back up, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt or back up, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
-
-Exit codes: `0` ok or in sync, `1` changes pending (`--check`), `2` conflicts or errors. See below for `status` and `doctor`.
 
 ### Machine-readable output
 
