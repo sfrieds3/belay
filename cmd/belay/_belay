@@ -21,8 +21,10 @@ _belay() {
   fi
   case ${words[2]} in
     doctor) flags=(-C --dir --home -p --profile --local-config --no-local --no-foreign -q --quiet --color --version --help) ;;
-    status|diff) ;;
-    *) flags+=(--json) ;;
+    status) ;;
+    diff) flags+=(--backup) ;;
+    render|vars|add|completion|unlink) flags+=(--json) ;;
+    *) flags+=(--json --backup) ;;
   esac
 
   # A flag waiting for its argument.

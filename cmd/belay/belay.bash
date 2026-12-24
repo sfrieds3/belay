@@ -18,8 +18,10 @@ _belay() {
   fi
   case ${COMP_WORDS[1]} in
     doctor) flags="-C --dir --home -p --profile --local-config --no-local --no-foreign -q --quiet --color --version --help" ;;
-    status|diff) ;;
-    *) flags+=" --json" ;;
+    status) ;;
+    render|vars|add|completion|unlink) flags+=" --json" ;;
+    diff) flags+=" --backup" ;;
+    *) flags+=" --json --backup" ;;
   esac
 
   case $prev in

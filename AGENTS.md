@@ -24,6 +24,8 @@ them, and `cmd/belay` is the CLI.
   Never take over a real file/directory or a foreign symlink; report a conflict
   unless an explicit override applies. `--adopt` never moves data into template
   output or replaces differing repo content that is not clean and committed.
+  `--backup` moves occupied link targets aside without overwriting any entry,
+  including during rollback.
 - Folding is computed across every package of every repo in the run, selected
   or not, so a subset run (`belay nvim`) produces the same layout as a full run
   of the same repo set. Different repo sets can fold differently.

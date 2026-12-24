@@ -92,6 +92,8 @@ func one(a plan.Action, p *plan.Plan, roots []string) error {
 		return replace(a, roots, p)
 	case plan.Adopt:
 		return adopt(a.Target, a.Source, roots, p)
+	case plan.Backup:
+		return backup(a, roots, p)
 	case plan.Prune:
 		return prune(a.Target, a.Previous, p)
 	case plan.UnlinkLink, plan.RemoveDir:

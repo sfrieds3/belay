@@ -75,7 +75,7 @@ func walkContent(file, rel string, tree contentTree, stack map[string]bool) (boo
 // there is nothing to compare, such as a relink whose new source is missing.
 func actionContents(a plan.Action) (old, new contentTree, ok bool, err error) {
 	switch a.Type {
-	case plan.Relink, plan.Replace:
+	case plan.Relink, plan.Replace, plan.Backup:
 		if old, _, err = readContent(a.Target); err != nil {
 			return nil, nil, false, err
 		}
@@ -211,11 +211,12 @@ func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options
 			fail(err.Error())
 			return 2
 		}
-		if !ok {
-			continue
+		if ok || a.Type == plan.Backup {
+			fmt.Fprintln(stdout, diffHeader(a, home, out))
 		}
-		fmt.Fprintln(stdout, diffHeader(a, home, out))
-		writeDiff(stdout, out, treeDiff(a.Target, home, old, new))
+		if ok {
+			writeDiff(stdout, out, treeDiff(a.Target, home, old, new))
+		}
 	}
 	if conflicts > 0 {
 		return 2

@@ -29,9 +29,10 @@ type Report struct {
 }
 
 // Status inspects the full layout of the supplied repos and computes the plan
-// for the selected packages. It never applies actions or proposes adoption.
+// for the selected packages. It never applies actions or proposes adoption
+// or backup.
 func Status(opts Options) (*Report, error) {
-	opts.Adopt = false
+	opts.Adopt, opts.Backup = false, false
 	p, actions, err := deployment(opts)
 	if err != nil {
 		return nil, err
