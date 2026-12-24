@@ -144,6 +144,27 @@ func TestCommandHelp(t *testing.T) {
 	}
 }
 
+// Help stays scannable: no line wraps in an 80-column terminal, and the top
+// level names every command. The README shows the same text.
+func TestHelpLayout(t *testing.T) {
+	for _, c := range commands {
+		_, _, help := exec(t, c.name, "--help")
+		if c.name == "" {
+			_, _, help = exec(t, "--help")
+		} else if !strings.Contains(usageText, "\n  "+c.name+" ") {
+			t.Errorf("belay --help does not list %s", c.name)
+		}
+		for _, line := range strings.Split(help, "\n") {
+			if len(line) > 80 {
+				t.Errorf("belay %s --help line is %d columns: %q", c.name, len(line), line)
+			}
+		}
+	}
+	if !strings.Contains(readFile(t, filepath.Join("..", "..", "README.md")), "```\n"+usageText+"```\n") {
+		t.Error("the README usage block differs from belay --help")
+	}
+}
+
 // The bash script offers exactly the flags the command table accepts, wherever
 // the command sits among the flags.
 func TestBashCompletionFlags(t *testing.T) {

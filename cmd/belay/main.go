@@ -32,78 +32,52 @@ func reportedVersion(stamped string, info *debug.BuildInfo) string {
 
 const usageText = `belay links dotfiles repos into place.
 
-Each top-level directory with a dot-* entry is a package; dot-* entries deploy
-into home with dot- renamed to . at every depth. Directories shared by two or
-more packages, and parents like ~/.config and ~/.ssh, become real directories,
-everything else is linked whole.
-Top-level packages deploy by default. In the repo's .belay/config.toml, put
-[optional.desk] to make desk optional, then [profiles.work] with a line
-with = ["desk"] to add it to the defaults for work. Choose profile = "work"
-in the local config (see --local-config below), or use -p work for one run.
-Use when = { os = "darwin" } for an optional group that's tied to an OS.
-
 Usage:
   belay [flags] [PACKAGE|GROUP...]
-  belay init [flags] [DIR]
-  belay diff [flags] [PACKAGE|GROUP...]
-  belay status [flags] [PACKAGE|GROUP...]
-  belay doctor [flags]
-  belay unlink [flags] PACKAGE|GROUP...
-  belay add [flags] PATH PACKAGE
-  belay render [flags] TARGET|PACKAGE...
-  belay vars [flags]
-  belay completion (zsh|bash|fish)
+  belay COMMAND [flags] [ARGS...]
 
-Flags go before or after the command and names; -- ends them, so
-belay -- status deploys a package named status. Each command takes only the
-flags that affect it; see belay COMMAND --help.
+With no names, belay links what this machine's profile selects and removes
+its other links. With names, it links only those and removes nothing.
 
-Flags:
-  -C, --dir DIR            repo root to run (repeatable; default: the repos in
-                           the local config, else the .belay/config.toml or git
-                           root with packages found by walking up)
-      --home DIR           target home (default: $HOME)
-  -w, --with GROUP         deploy an optional group (repeatable; all = every
-                           group)
-  -p, --profile NAME       select a repo-defined profile for this run
-      --local-config FILE  local config (~/.config/belay/config.toml or
-                           $XDG_CONFIG_HOME/belay/config.toml if set)
-      --no-local           skip the local config
-      --no-foreign         doctor: hide foreign links
-  -n, --check              dry run: print the plan; exit 1 if anything would
-                           change
-      --no-prune           do not remove stale links
-      --adopt              adopt existing real files and directories into the
-                           repo instead of conflicting
-      --backup             move conflicting link targets aside before linking
-  -q, --quiet              only print changes and errors
-      --json               print the deploy, unlink, render, or vars result as
-                           JSON
-      --diff               render: show a diff instead of the file
-      --show               vars: show values (they may be secrets)
-      --names              print package and group names (for completion)
-      --color WHEN         color output: auto, always, never (default auto)
-      --version            print the version
+Commands:
+  init [DIR]                 record a dotfiles repo in the local config
+  add PATH PACKAGE           move a file from home into a package and link it
+  unlink PACKAGE|GROUP...    remove the links of packages or groups
+  status [PACKAGE|GROUP...]  show installed links and what would change
+  diff [PACKAGE|GROUP...]    show content changes as diffs
+  doctor                     check every package for problems
+  render TARGET|PACKAGE...   print what templates deploy
+  vars                       list template variables
+  completion SHELL           print a completion script (zsh, bash, fish)
 
-Init records DIR (default: the current git root) in the local config so a bare
-belay works from anywhere; see belay init --help.
-Plain belay makes links match the machine's selection, removing the rest.
-Naming packages or groups deploys only those, without the profile's groups.
---with adds a group. Neither removes other packages' links.
-Diff prints the plan's content changes as unified diffs without changing files.
-Status reports installed links and deployment issues without changing files.
-Doctor reports layout problems across all packages and groups without writing.
-Unlink removes links only for explicitly named packages or groups, regardless
-of the profile; use -n to preview removals.
-Add moves one file or directory from home into a package (dot- renamed) and
-links it; see belay add --help.
-Render prints what a template (.tmpl entry) deploys, addressed by target path
-(~/... or absolute) or by package name; it writes nothing. Vars lists the
-merged variable sets (repo .belay/vars defaults, then the local ones) with
-values redacted unless --show.
+What to deploy:
+  -C, --dir DIR              use this repo (repeatable)
+  -p, --profile NAME         use this profile for one run
+  -w, --with GROUP           also deploy an optional group (repeatable, or all)
+      --home DIR             deploy into DIR instead of $HOME
+      --local-config FILE    use this local config
+      --no-local             ignore the local config
 
-Exit codes: 0 ok, 1 changes pending (--check), drift/broken links (status), or findings (doctor),
-2 conflicts or errors.
+How to deploy:
+  -n, --check                preview without changing anything
+      --adopt                move existing files into the repo, then link
+      --backup               move existing files aside, then link
+      --no-prune             keep links that would be removed
+
+Output:
+  -q, --quiet                print only changes and errors
+      --json                 print the result as JSON
+      --names                print package and group names
+      --color WHEN           auto, always, or never
+      --version              print the version
+
+Exit codes:
+  0  ok
+  1  changes pending (-n), drift (status), or problems found (doctor)
+  2  conflicts or errors
+
+Run belay COMMAND --help for a command's flags and details.
+To deploy a package named like a command, use --, as in belay -- status.
 `
 
 // stringList is a repeatable string flag.
@@ -143,26 +117,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	)
 	// Every flag is registered for every command; the command table in
 	// commands.go says which ones each command accepts.
-	fs.Var(&dirs, "C", "repo root `DIR` (repeatable)")
-	fs.Var(&dirs, "dir", "repo root `DIR` (repeatable)")
-	fs.StringVar(&home, "home", "", "target home `DIR` (default: $HOME)")
-	fs.Var(&with, "w", "deploy an optional `GROUP` (repeatable; all = every group)")
-	fs.Var(&with, "with", "deploy an optional `GROUP` (repeatable; all = every group)")
-	fs.BoolVar(&noPrune, "no-prune", false, "do not remove stale links")
-	fs.BoolVar(&adopt, "adopt", false, "adopt existing real files and directories into the repo")
-	fs.BoolVar(&backup, "backup", false, "move conflicting link targets aside before linking")
-	fs.StringVar(&profile, "p", "", "active profile `NAME`")
-	fs.StringVar(&profile, "profile", "", "select repo-defined profile `NAME` for this run")
-	fs.StringVar(&localConfig, "local-config", "", "local config `FILE`")
-	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
+	fs.Var(&dirs, "C", "use the repo at `DIR` (repeatable)")
+	fs.Var(&dirs, "dir", "use the repo at `DIR` (repeatable)")
+	fs.StringVar(&home, "home", "", "deploy into `DIR` instead of $HOME")
+	fs.Var(&with, "w", "also deploy an optional `GROUP` (repeatable, or all)")
+	fs.Var(&with, "with", "also deploy an optional `GROUP` (repeatable, or all)")
+	fs.BoolVar(&noPrune, "no-prune", false, "keep links that would be removed")
+	fs.BoolVar(&adopt, "adopt", false, "move existing files into the repo, then link")
+	fs.BoolVar(&backup, "backup", false, "move existing files aside, then link")
+	fs.StringVar(&profile, "p", "", "select profile `NAME`")
+	fs.StringVar(&profile, "profile", "", "select profile `NAME`")
+	fs.StringVar(&localConfig, "local-config", "", "use `FILE` as the local config")
+	fs.BoolVar(&noLocal, "no-local", false, "ignore the local config")
 	fs.BoolVar(&noForeign, "no-foreign", false, "hide foreign links")
 	fs.BoolVar(&check, "n", false, "dry run")
-	fs.BoolVar(&check, "check", false, "dry run: print the plan; exit 1 if anything would change")
+	fs.BoolVar(&check, "check", false, "preview without changing anything")
 	fs.BoolVar(&jsonOutput, "json", false, "print the result as JSON")
-	fs.BoolVar(&namesOnly, "names", false, "print package and group names (for completion)")
+	fs.BoolVar(&namesOnly, "names", false, "print package and group names")
 	fs.BoolVar(&quiet, "q", false, "quiet")
-	fs.BoolVar(&quiet, "quiet", false, "only print changes and errors")
-	fs.StringVar(&color, "color", string(colorAuto), "color output `WHEN`: auto, always, never (default auto)")
+	fs.BoolVar(&quiet, "quiet", false, "print only changes and errors")
+	fs.StringVar(&color, "color", string(colorAuto), "color output `WHEN`: auto, always, or never")
 	fs.BoolVar(&showVer, "version", false, "print the version")
 	var diffOutput, showValues bool
 	fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
