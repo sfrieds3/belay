@@ -32,7 +32,8 @@ them, and `cmd/belay` is the CLI.
   including during rollback.
 - Folding is computed across every package of every repo in the run, selected
   or not, so a subset run (`belay nvim`) produces the same layout as a full run
-  of the same repo set. Different repo sets can fold differently.
+  of the same repo set. A `-C` run also folds with the local config's other
+  repos (`Options.Folding`), which affects only which directories are real.
 - The parents listed in `internal/plan/parents.go` (`~/.config`, `~/.ssh`,
   ...) are never linked whole for a package. The list is constant and applies
   only to directories already in the layout.

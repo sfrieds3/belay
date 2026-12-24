@@ -741,9 +741,26 @@ func buildLayout(opts Options, report func(error)) (*layout, error) {
 	if err := l.decideReal(opts.LocalShared); err != nil {
 		return nil, err
 	}
+	l.foldAsMachine(opts)
 	l.place()
 	l.indexOwnership()
 	return l, nil
+}
+
+// foldAsMachine keeps real every directory that is real with the machine's
+// other repos included, so running some of them does not refold the rest.
+// Problems in those repos are not this run's to report.
+func (l *layout) foldAsMachine(opts Options) {
+	if len(opts.Folding) == 0 {
+		return
+	}
+	opts.Repos = append(slices.Clip(opts.Repos), opts.Folding...)
+	opts.Folding, opts.LocalInclude = nil, nil
+	full, err := buildLayout(opts, func(error) {})
+	if err != nil {
+		return
+	}
+	maps.Copy(l.real, full.real)
 }
 
 func (l *layout) addRepo(ri int, root string) error {

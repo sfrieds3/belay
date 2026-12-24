@@ -76,7 +76,8 @@ func TestStatusAcrossReposAndProfiles(t *testing.T) {
 	checkStatus(t, 1, append(args, "--profile", "base"), []string{
 		"managed " + repoA + " [pa]:", "managed " + repoB + " [pb]:", "[demo]: ~/.config/demo", "prune: - ~/.config/demo (not in the current selection)",
 	}, []string{"in sync", "create:"})
-	checkStatus(t, 2, append(args, "-C", repoA, "--profile", "base"), []string{"foreign: ~/.config/common/b.conf", "conflict:"}, []string{"prune: - ~/.config/common/b.conf"})
+	// Running one repo folds as the machine does, so the other's link is no obstacle.
+	checkStatus(t, 1, append(args, "-C", repoA, "--profile", "base"), []string{"foreign: ~/.config/common/b.conf", "prune: - ~/.config/demo"}, []string{"conflict:", "prune: - ~/.config/common/b.conf"})
 }
 
 func TestStatusDoesNotScanBehindForeignAncestor(t *testing.T) {

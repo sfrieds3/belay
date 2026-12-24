@@ -106,6 +106,7 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 	}
 	p, err := plan.Build(plan.Options{
 		Repos:        specs,
+		Folding:      foldingRepos(dirs, roots, local, active.name, cfgHome, home),
 		Home:         home,
 		LocalLinks:   localLinks(local),
 		LocalShared:  explicitRepoShared(dirs, local),

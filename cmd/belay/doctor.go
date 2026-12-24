@@ -45,7 +45,7 @@ func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), 
 // inspectDeployment reports every problem it finds. It returns false when there
 // is no repo to inspect.
 func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report func(error)) bool {
-	roots, runs, local := doctorRepos(opts, warn, report)
+	roots, runs, local, folding := doctorRepos(opts, warn, report)
 	vars := render.CheckVars(report, varsDirs(roots, opts.localConfig, opts.noLocal)...)
 	if len(roots) == 0 {
 		return false
@@ -64,13 +64,13 @@ func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report f
 		return true
 	}
 	if len(runs) > 0 || len(localLinks(local)) > 0 {
-		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(opts.dirs, local), LocalInclude: explicitRepoInclude(opts.dirs, local), Vars: vars}, report)
+		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Folding: folding, Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(opts.dirs, local), LocalInclude: explicitRepoInclude(opts.dirs, local), Vars: vars}, report)
 		reportLayout(layout, home, opts.noForeign, report)
 	}
 	return true
 }
 
-func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(error)) ([]string, []repoRun, *manifest.Config) {
+func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(error)) ([]string, []repoRun, *manifest.Config, []plan.RepoSpec) {
 	var local *manifest.Config
 	localPath := localConfigPath(opts.localConfig)
 	if !opts.noLocal {
@@ -98,7 +98,7 @@ func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(er
 	if err := active.validate(local, runs, len(opts.dirs) > 0); err != nil {
 		report(err)
 	}
-	return roots, runs, local
+	return roots, runs, local, foldingRepos(opts.dirs, roots, local, active.name, cfgHome, targetHome(opts.home))
 }
 
 func withoutGroupLinks(local *manifest.Config) *manifest.Config {
