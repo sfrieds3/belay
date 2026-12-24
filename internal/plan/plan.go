@@ -117,6 +117,9 @@ type Plan struct {
 	Actions   []Action
 	// Packages is the discovered package list, for callers that report on it.
 	Packages []Package
+	// Track lists generated directories that are up to date but lack digest
+	// records. Applying them changes no content, so they are not Actions.
+	Track []Action
 }
 
 // HasConflicts reports whether any action is a conflict.
@@ -176,7 +179,7 @@ func Build(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership, selection: p.selectionPolicy}, nil
+	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership, selection: p.selectionPolicy, Track: p.track}, nil
 }
 
 func deployment(opts Options) (*planner, []Action, error) {
@@ -273,6 +276,7 @@ type planner struct {
 	noPrune   bool
 	pending   *Pending
 	skipPrune map[string]bool
+	track     []Action
 }
 
 func (p *planner) actions() ([]Action, error) {
@@ -289,7 +293,7 @@ func (p *planner) actions() ([]Action, error) {
 	failed := map[string]bool{}
 	for _, a := range renderActions {
 		if a.RenderFailed {
-			failed[a.Target] = true
+			failed[filepath.Join(a.Source, generatedDir)] = true
 		}
 	}
 	actions := append(renderActions, deferFailedPlacements(plans, failed)...)

@@ -163,7 +163,9 @@ belay unlink demo work
 
 A file whose name ends in `.tmpl` is rendered with Go `text/template` before it deploys, and the link points at the rendered copy: `git/dot-gitconfig.tmpl` deploys as `~/.gitconfig`.
 
-Rendered output goes to `<package>/.belay/generated/<source path>`, inside the repo, so belay still owns the link. The generated directory is rewritten on every run and kept out of git by a `.belay/.gitignore` belay writes; edit the template, never the generated file.
+Rendered output goes to `<package>/.belay/generated/<source path>`, inside the repo, so belay still owns the link. belay keeps the generated directory in step with the templates and out of git: it adds `generated/` to `.belay/.gitignore`, leaving your lines alone, and refuses to render if git already tracks files there (untrack them with `git rm -r --cached`).
+
+Edit the template, not the deployed file. If a generated file was edited anyway (`git config --global` does this), that package's templates are reported as a conflict instead of overwriting it: move the change into the template (`belay render --diff TARGET` shows it), or delete the generated file to discard it. This relies on extended attributes; on filesystems without them, and on the first run over output from an older version, the generated file is simply re-rendered.
 
 Templates see the machine and the variable sets:
 

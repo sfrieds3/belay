@@ -107,7 +107,10 @@ the target there. Data: `.OS`, `.Arch`, `.Hostname`, `.User`, `.Home`, and
 merged under `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (machine overrides, win;
 later repos win over earlier ones). `skip = ["*.tmpl"]` opts a repo out.
 `belay render TARGET|PACKAGE [--diff]` prints without writing; `belay vars
-[--show]` lists the merged sets.
+[--show]` lists the merged sets. An edited generated file is a conflict, not
+overwritten: move the change into the template, or delete the generated file
+to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
+won't render over files git tracks.
 
 **Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. For example, put `[optional.nvim]` and `when = { os = "darwin" }` in the repo config to select the existing `nvim/` package by default on macOS. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` or `when = { hostname = "box" }` to include the group by default on matching machines. If both keys are present, both must match exactly. Positional names and profile `packages` replace the default selection; `-w NAME`, `--with all`, naming the group/package, and profile `with` still work regardless of `when`. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 

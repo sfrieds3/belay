@@ -350,6 +350,7 @@ func deploy(stdout, stderr io.Writer, out, errs painter, home string, roots []st
 	}
 
 	res := apply.Run(p, roots)
+	res.Errors = append(res.Errors, apply.Track(p.Track)...)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}

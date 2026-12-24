@@ -47,6 +47,7 @@ func deployJSON(stdout io.Writer, fail func(string), roots []string, p *plan.Pla
 	if !check {
 		report.Mode = "apply"
 		res := apply.Run(p, roots)
+		res.Errors = append(res.Errors, apply.Track(p.Track)...)
 		report.Summary.Applied = res.Applied
 		report.Summary.Errors = len(res.Errors)
 		for _, err := range res.Errors {

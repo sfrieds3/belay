@@ -44,28 +44,31 @@ func (p *planner) renderActions() ([]Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		if a != nil {
-			actions = append(actions, *a)
-		}
+		actions = append(actions, a...)
 	}
 	return actions, nil
 }
 
 // renderAction renders one package's templates and compares the result with
-// the generated directory on disk. It returns nil when nothing would change.
-func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action, error) {
+// the generated directory on disk. It returns nothing when nothing would
+// change, and only conflicts when the directory must be left alone.
+func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action, error) {
 	genDir := filepath.Join(pkgDir, generatedDir)
 	if err := checkGeneratedDir(genDir); err != nil {
 		return nil, err
 	}
 	files := map[string]RenderFile{}
+	templates := map[string]string{}
+	refuse := func(target, detail string) Action {
+		return Action{Type: Conflict, Target: target, Source: pkgDir, Detail: detail, RenderFailed: true}
+	}
 	for _, e := range entries {
 		content, err := render.RenderFrom(e.source, p.l.data, p.l.fs.readFile)
 		if err != nil {
 			// One broken template is this package's problem: report it against
 			// the generated directory so the rest of the plan still runs, and
 			// leave the conflict to make the plan exit 2 as a refusal does.
-			return &Action{Type: Conflict, Target: genDir, Source: pkgDir, Detail: err.Error(), RenderFailed: true}, nil
+			return []Action{refuse(genDir, err.Error())}, nil
 		}
 		info, err := p.l.fs.stat(e.source)
 		if err != nil {
@@ -76,13 +79,45 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action,
 			return nil, err
 		}
 		files[rel] = RenderFile{Content: content, Mode: info.Mode().Perm()}
+		templates[rel] = e.source
 	}
 	changed, removed, err := diffGenerated(genDir, files)
 	if err != nil {
 		return nil, err
 	}
-	if changed == 0 && removed == 0 {
+	missing := false
+	if len(files) > 0 {
+		if missing, err = IgnoreRuleMissing(genDir); err != nil {
+			return []Action{refuse(genDir, err.Error())}, nil
+		}
+	}
+	if changed == 0 && removed == 0 && !missing {
+		if unrecorded(genDir, files) {
+			p.track = append(p.track, Action{Type: Render, Target: genDir, Source: pkgDir, Files: files})
+		}
 		return nil, nil
+	}
+	if changed > 0 || removed > 0 {
+		if err := checkUntracked(pkgDir, p.home); err != nil {
+			return []Action{refuse(genDir, err.Error())}, nil
+		}
+		edited, err := editedFiles(genDir, files, p.l.skipFor(pkgDir))
+		if err != nil {
+			return nil, err
+		}
+		var conflicts []Action
+		for _, rel := range edited {
+			path := filepath.Join(genDir, rel)
+			short := Abbrev(path, p.home)
+			detail := fmt.Sprintf("edited since belay rendered it, and its template is gone; delete %s to discard the edit", short)
+			if tmpl, ok := templates[rel]; ok {
+				detail = fmt.Sprintf("edited since belay rendered it; move the change into %s, or delete %s to discard the edit", Abbrev(tmpl, p.home), short)
+			}
+			conflicts = append(conflicts, refuse(path, detail))
+		}
+		if len(conflicts) > 0 {
+			return conflicts, nil
+		}
 	}
 	detail := fmt.Sprintf("%d %s", len(entries), plural(len(entries), "file"))
 	if changed > 0 {
@@ -91,7 +126,20 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) (*Action,
 	if removed > 0 {
 		detail += fmt.Sprintf(" (-%d)", removed)
 	}
-	return &Action{Type: Render, Target: genDir, Source: pkgDir, Detail: detail, Files: files}, nil
+	if missing {
+		detail += " (+ignore rule)"
+	}
+	return []Action{{Type: Render, Target: genDir, Source: pkgDir, Detail: detail, Files: files}}, nil
+}
+
+// skipFor returns the skip patterns of the repo that holds pkgDir.
+func (l *layout) skipFor(pkgDir string) []string {
+	for o, dir := range l.dirs {
+		if dir == pkgDir {
+			return l.cfgs[o.repo].Skip
+		}
+	}
+	return nil
 }
 
 // plural returns one for a count of one and many otherwise.

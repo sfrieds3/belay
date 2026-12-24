@@ -33,7 +33,10 @@ them, and `cmd/belay` is the CLI.
   or `.tmpl` template is always real, even when nothing is selected.
 - Templates render deterministically from the repo and the machine into
   `<package>/.belay/generated/`, which belay owns and rewrites. Only apply
-  writes there; `-n`, `status`, and `render` must not.
+  writes there; `-n`, `status`, and `render` must not. An edit to generated
+  output is a conflict, detected from digests in extended attributes (see
+  `internal/digest`), never a state file; read-only commands don't write them.
+  Output git tracks is never rewritten.
 - A target has one owner. Duplicate targets are errors that name both owners.
   An optional group may share a leaf target (file or config link) with a
   repo default owner or a different optional group, even across repos.
