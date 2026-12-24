@@ -140,14 +140,15 @@ func TestUnlinkPreservesUnrelatedConfigLinksAndRealFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := names(p, home); !slices.Equal(got, []string{"unlink ~/.a", "conflict ~/.b", "unlink ~/.group"}) {
+	if got := names(p, home); !slices.Equal(got, []string{"unlink ~/.a", "conflict ~/.b", "unlink ~/.external", "unlink ~/.group"}) {
 		t.Fatalf("actions = %v", got)
 	}
 	run(t, p, repo)
-	for _, path := range []string{".default", ".external"} {
-		if _, err := os.Readlink(filepath.Join(home, path)); err != nil {
-			t.Fatalf("unselected or foreign link %s was touched: %v", path, err)
-		}
+	if _, err := os.Readlink(filepath.Join(home, ".default")); err != nil {
+		t.Fatalf("unselected link was touched: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".external")); !os.IsNotExist(err) {
+		t.Fatalf("selected explicit external link survived: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(home, ".b")); err != nil || string(data) != "home data" {
 		t.Fatalf("real file was touched: %q, %v", data, err)

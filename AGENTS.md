@@ -18,9 +18,10 @@ them, and `cmd/belay` is the CLI.
 
 - The plan is stateless: derive everything from the repos and the filesystem,
   never from a state file.
-- A link is ours only when it resolves lexically inside one of the run's repo
-  roots. Never touch a real file/directory or a foreign symlink; report a
-  conflict.
+- A link into a repo in the run is ours only when its destination is deployable
+  or dangling. Resolve repo and destination aliases without following the target
+  symlink itself. External sources are owned only at exact configured targets.
+  Never take over a real file/directory or a foreign symlink; report a conflict.
 - Folding is computed across every package of every repo in the run, selected
   or not, so a subset run (`belay nvim`) produces the same layout as a full run
   of the same repo set. Different repo sets can fold differently.

@@ -68,13 +68,22 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home string, repo
 			report(err)
 			continue
 		}
-		if seen[abs] {
+		identity := repoIdentity(abs)
+		if seen[identity] {
 			continue
 		}
-		seen[abs] = true
+		seen[identity] = true
 		roots = append(roots, abs)
 	}
 	return roots, nil
+}
+
+// Keep the user's path for config and diagnostics, but deduplicate aliases.
+func repoIdentity(root string) string {
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		return resolved
+	}
+	return root
 }
 
 func repoRoot(path, home string) (string, error) {

@@ -103,7 +103,7 @@ func names(p *plan.Plan, home string) []string {
 
 func run(t *testing.T, p *plan.Plan, repos ...string) apply.Result {
 	t.Helper()
-	res := apply.Run(p.Actions, repos)
+	res := apply.Run(p, repos)
 	if len(res.Errors) > 0 {
 		t.Fatalf("apply errors: %v", res.Errors)
 	}
@@ -890,7 +890,7 @@ func TestRefoldRejectsForeignLink(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "other-repo", "missing.conf")
 	symlink(t, dest, foreign)
 	want(t, names(build(t, repo, home, ""), home), []string{"conflict ~/.config"})
-	res := apply.Run(p.Actions, []string{repo})
+	res := apply.Run(p, []string{repo})
 	if res.Applied != 0 || len(res.Errors) != 1 {
 		t.Fatalf("expected stale replacement to be refused, got %+v", res)
 	}
@@ -1060,21 +1060,6 @@ func TestConfigLinkAbsoluteSource(t *testing.T) {
 	run(t, p, repo)
 	if got := readlink(t, filepath.Join(home, ".outside.conf")); got != ext {
 		t.Fatalf("outside-repo config link = %q, want the absolute %q", got, ext)
-	}
-}
-
-func TestConfigLinkRelinkForeign(t *testing.T) {
-	repo, home := setup(t)
-	write(t, filepath.Join(repo, "extras", "tool.conf"), "x")
-	old := filepath.Join(t.TempDir(), "old.conf")
-	write(t, old, "old")
-	symlink(t, old, filepath.Join(home, ".tool.conf"))
-
-	p := build(t, repo, home, "[links]\n\"~/.tool.conf\" = \"extras/tool.conf\"")
-	want(t, names(p, home), []string{"relink ~/.tool.conf"})
-	run(t, p, repo)
-	if got, want := resolved(t, filepath.Join(home, ".tool.conf")), resolved(t, filepath.Join(repo, "extras", "tool.conf")); got != want {
-		t.Fatalf("link resolves to %s, want %s", got, want)
 	}
 }
 
@@ -1459,7 +1444,7 @@ func TestAdoptTypeMismatch(t *testing.T) {
 	write(t, filepath.Join(target, "nvim", "x", "nested"), "home dir")
 
 	p := build(t, repo, home, "", adoptOpt)
-	res := apply.Run(p.Actions, []string{repo})
+	res := apply.Run(p, []string{repo})
 	if len(res.Errors) == 0 {
 		t.Fatalf("expected a type-mismatch error, got %v", res)
 	}

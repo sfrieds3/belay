@@ -52,11 +52,12 @@ type RenderFile struct {
 
 // Action is one planned filesystem change.
 type Action struct {
-	Type   ActionType
-	Target string
-	Source string
-	Detail string
-	Home   string // trusted home root for unlink actions
+	Type     ActionType
+	Target   string
+	Source   string
+	Detail   string
+	Home     string // trusted home root for removal actions
+	Previous string // observed destination of a link being replaced or removed
 	// RenderFailed distinguishes a failed render from a placement conflict.
 	RenderFailed bool
 	// Files is a Render action's desired directory content, keyed by path
@@ -104,7 +105,8 @@ type Options struct {
 
 // Plan is an ordered set of actions.
 type Plan struct {
-	Actions []Action
+	ownership ownership
+	Actions   []Action
 	// Packages is the discovered package list, for callers that report on it.
 	Packages []Package
 }
@@ -170,7 +172,7 @@ func Build(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: actions, Packages: p.l.pkgs}, nil
+	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership}, nil
 }
 
 // newPlanner builds the layout and selection. lenient lets selected claimants
@@ -225,7 +227,6 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) 
 	return &planner{
 		l:         l,
 		home:      l.home,
-		repos:     l.repos,
 		selected:  selected,
 		planned:   planned,
 		migrating: map[string]bool{},
@@ -242,7 +243,6 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) 
 type planner struct {
 	l        *layout
 	home     string
-	repos    []string
 	selected map[owner]bool
 
 	planned   map[string]linkEntry
@@ -308,7 +308,7 @@ func (p *planner) placementActions() ([]Action, error) {
 			dirActions = append(dirActions, Action{Type: Create, Target: dir})
 			continue
 		}
-		status, err := p.inspectDir(dir)
+		status, dest, err := p.inspectDir(dir)
 		if err != nil {
 			if p.l.stop(err) {
 				return nil, err
@@ -321,7 +321,7 @@ func (p *planner) placementActions() ([]Action, error) {
 			dirActions = append(dirActions, Action{Type: Create, Target: dir})
 		case dirOurs:
 			p.migrating[dir] = true
-			dirActions = append(dirActions, Action{Type: Migrate, Target: dir, Detail: "folded directory -> files"})
+			dirActions = append(dirActions, Action{Type: Migrate, Target: dir, Previous: dest, Home: p.home, Detail: "folded directory -> files"})
 		case dirForeign:
 			p.blocked[dir] = true
 			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "directory is a symlink not managed by belay"})
@@ -389,17 +389,17 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 		return nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := resolveLink(target)
+		resolved, err := ReadLinkDestination(target)
 		if err != nil {
 			return nil, err
 		}
-		if !p.owns(resolved) {
+		if !p.l.ownership.owns(target, resolved) {
 			return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + resolved}, nil
 		}
-		if filepath.Clean(resolved) == filepath.Clean(source) {
+		if sameDestination(resolved, source) {
 			return nil, nil
 		}
-		return &Action{Type: Relink, Target: target, Source: source}, nil
+		return &Action{Type: Relink, Target: target, Source: source, Previous: resolved, Home: p.home}, nil
 	}
 	if p.pending != nil && pathWithin(target, p.pending.Target) {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
@@ -411,7 +411,7 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 				return nil, err
 			}
 			if ok {
-				return &Action{Type: Replace, Target: target, Source: source, Detail: "directory -> link"}, nil
+				return &Action{Type: Replace, Target: target, Source: source, Home: p.home, Detail: "directory -> link"}, nil
 			}
 			if p.adopt {
 				return &Action{Type: Adopt, Target: target, Source: source, Detail: "merge target contents into source"}, nil
@@ -425,9 +425,8 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
 }
 
-// configLinkAction plans one explicit config link. Repo-scoped entries may
-// relink foreign symlinks as an explicit override; machine-wide entries do
-// not take over foreign symlinks or adopt real files into external sources.
+// configLinkAction plans one explicit link. Machine-wide entries do not
+// adopt real files into external sources.
 func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	target, source := link.target, link.source
 	sourceInfo, err := p.l.fs.lstat(source)
@@ -449,17 +448,17 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	}
 	local := link.pkg == localLinksOwner
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := resolveLink(target)
+		resolved, err := ReadLinkDestination(target)
 		if err != nil {
 			return nil, err
 		}
-		if filepath.Clean(resolved) == filepath.Clean(source) {
+		if sameDestination(resolved, source) {
 			return nil, nil
 		}
-		if local && !p.owns(resolved) {
+		if !p.l.ownership.owns(target, resolved) {
 			return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + resolved}, nil
 		}
-		return &Action{Type: Relink, Target: target, Source: source}, nil
+		return &Action{Type: Relink, Target: target, Source: source, Previous: resolved, Home: p.home}, nil
 	}
 	if info.IsDir() {
 		if !local && p.adopt && sourceInfo.IsDir() {
@@ -483,16 +482,16 @@ func (p *planner) canReplace(target string) (bool, error) {
 			return err
 		}
 		if path != target && d.Type()&os.ModeSymlink != 0 {
-			resolved, err := resolveLink(path)
+			resolved, err := ReadLinkDestination(path)
 			if err != nil {
 				return err
 			}
-			if p.owns(resolved) {
+			if p.l.ownership.owns(path, resolved) {
 				n := p.l.nodes[path]
-				if n == nil && !p.noPrune || n != nil && resolved == filepath.Clean(n.source) {
+				if n == nil && !p.noPrune || n != nil && sameDestination(resolved, n.source) {
 					return nil
 				}
-				if link, ok := p.planned[path]; ok && resolved == filepath.Clean(link.source) {
+				if link, ok := p.planned[path]; ok && sameDestination(resolved, link.source) {
 					return nil
 				}
 			}
@@ -558,30 +557,20 @@ func (p *planner) prune(failed map[string]bool) ([]Action, error) {
 			if _, planned := p.planned[path]; planned || p.l.real[path] {
 				continue
 			}
-			resolved, err := resolveLink(path)
+			resolved, err := ReadLinkDestination(path)
 			if err != nil {
 				continue // vanished or unreadable: leave it
 			}
 			// Keep the last good output reachable while its tree cannot render.
-			if !p.owns(resolved) || underAny(resolved, failed) {
+			if !p.l.ownership.owns(path, resolved) || underFailedRender(resolved, failed) {
 				continue
 			}
 			seen[path] = true
-			actions = append(actions, Action{Type: Prune, Target: path})
+			actions = append(actions, Action{Type: Prune, Target: path, Previous: resolved, Home: p.home})
 		}
 	}
 	sort.Slice(actions, func(i, j int) bool { return actions[i].Target < actions[j].Target })
 	return actions, nil
-}
-
-// owns reports whether path is inside any repo in the plan.
-func (p *planner) owns(path string) bool {
-	for _, root := range p.repos {
-		if pathWithin(path, root) {
-			return true
-		}
-	}
-	return false
 }
 
 // pathWithin reports whether path is root or below it, lexically.
@@ -638,17 +627,25 @@ func (p *planner) underMigrating(path string) bool {
 	}
 }
 
-// resolveLink returns the lexically resolved target of a symlink without
-// following any further links.
-func resolveLink(path string) (string, error) {
+// ReadLinkDestination reads the final link without following it. Resolve its
+// destination's parent before cleaning so a symlink followed by .. retains its
+// filesystem meaning. Keep the final source entry for ownership attribution.
+func ReadLinkDestination(path string) (string, error) {
 	dest, err := os.Readlink(path)
 	if err != nil {
 		return "", err
 	}
+	lexical := filepath.Clean(dest)
 	if !filepath.IsAbs(dest) {
-		dest = filepath.Join(filepath.Dir(path), dest)
+		parent := filepath.Dir(path)
+		lexical = filepath.Join(parent, dest)
+		dest = canonical(parent) + string(filepath.Separator) + dest
 	}
-	return filepath.Clean(dest), nil
+	actual := entryPath(dest)
+	if entryPath(lexical) == actual {
+		return lexical, nil
+	}
+	return actual, nil
 }
 
 // Abbrev replaces the home prefix with "~".
@@ -673,26 +670,26 @@ const (
 	dirFile
 )
 
-func (p *planner) inspectDir(path string) (dirStatus, error) {
+func (p *planner) inspectDir(path string) (dirStatus, string, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return dirMissing, nil
+			return dirMissing, "", nil
 		}
-		return 0, err
+		return 0, "", err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := resolveLink(path)
+		resolved, err := ReadLinkDestination(path)
 		if err != nil {
-			return 0, err
+			return 0, "", err
 		}
-		if p.owns(resolved) {
-			return dirOurs, nil
+		if p.l.ownership.owns(path, resolved) {
+			return dirOurs, resolved, nil
 		}
-		return dirForeign, nil
+		return dirForeign, resolved, nil
 	}
 	if info.IsDir() {
-		return dirReal, nil
+		return dirReal, "", nil
 	}
-	return dirFile, nil
+	return dirFile, "", nil
 }
