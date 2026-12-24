@@ -296,6 +296,8 @@ with = ["work"]
 		{name: "positional subset", args: []string{"nvim"}, nvim: true},
 		{name: "profile subset", args: []string{"-p", "subset"}, nvim: true},
 		{name: "profile with", args: []string{"-p", "additive"}, mine: true, work: true, git: true},
+		{name: "names replace profile groups", args: []string{"-p", "additive", "nvim"}, nvim: true},
+		{name: "names keep --with", args: []string{"-p", "additive", "-w", "work", "nvim"}, nvim: true, work: true},
 		{name: "explicit nonmatching group", args: []string{"work"}, work: true},
 		{name: "add nonmatching package", args: []string{"-w", "nvim"}, mine: true, nvim: true, git: true},
 		{name: "force all", args: []string{"-w", "all", "nvim"}, mine: true, work: true, nvim: true, git: true},
