@@ -140,6 +140,7 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 		return 1
 	}
 	res := apply.Run(p, roots)
+	res.Errors = append(res.Errors, runHooks(stdout, stderr, runs, p, home)...)
 	for _, err := range res.Errors {
 		fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 	}
