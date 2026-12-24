@@ -22,7 +22,7 @@ func TestOwnershipDistinguishesRepoDocsFromDeployments(t *testing.T) {
 	}
 	alias := filepath.Join(filepath.Dir(repo), "alias")
 	symlink(t, repo, alias)
-	opts := plan.Options{Home: home, Repos: []plan.RepoSpec{{Root: alias}}}
+	opts := plan.Options{Home: home, Converge: true, Repos: []plan.RepoSpec{{Root: alias}}}
 	status, err := plan.Status(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -131,5 +131,43 @@ func TestApplyRechecksOwnershipAfterPlanning(t *testing.T) {
 				t.Fatalf("foreign link changed: %q %v", got, err)
 			}
 		})
+	}
+}
+
+func TestConfigSourcesDoNotStealPackageOwnership(t *testing.T) {
+	repo, home := setup(t)
+	nested := filepath.Join(repo, "demo", "dot-config", "demo", "file")
+	extra := filepath.Join(repo, "tools", "script")
+	write(t, nested, "package")
+	write(t, extra, "extra")
+	symlink(t, nested, filepath.Join(home, "package-copy"))
+	symlink(t, extra, filepath.Join(home, "source-copy"))
+	symlink(t, extra, filepath.Join(home, ".external"))
+	opts := plan.Options{
+		Home: home, Repos: []plan.RepoSpec{{Root: repo}},
+		LocalLinks: map[string]string{"~/.override": nested, "~/.external": extra},
+	}
+	// The config sources are owned, but a configured source nested in a
+	// deployable entry doesn't override that package's source attribution.
+	report, err := plan.Status(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"package-copy": "demo", "source-copy": "repo", ".external": "local"} {
+		idx := slices.IndexFunc(report.Links, func(l plan.ObservedLink) bool { return filepath.Base(l.Target) == name })
+		if idx < 0 {
+			t.Errorf("%s was not inventoried", name)
+			continue
+		}
+		link := report.Links[idx]
+		got := link.Package
+		if link.Local {
+			got = "local"
+		} else if link.Repo == repo && got == "" {
+			got = "repo"
+		}
+		if got != want {
+			t.Errorf("%s: owner=%q, want %q", name, got, want)
+		}
 	}
 }

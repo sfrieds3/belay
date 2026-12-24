@@ -75,7 +75,7 @@ profile = "work"
 repos = ["~/dotfiles", "~/code/work-dotfiles"]
 ```
 
-`belay --profile other` overrides the active profile.
+`belay --profile other` overrides the active profile. Plain `belay` removes managed links outside the new selection: preview with `belay -n`, or use `--no-prune` to retain them. Naming packages or groups or passing `--with` only adds or repairs links; the legacy `packages` field also keeps unselected links for that repo.
 
 **Add a machine-wide link:** put it in the top-level `[links]` table in the local config. It is planned once regardless of repo selection and deployed when no positional package or group names are given. Use an absolute or `~/...` source, which may be outside all repos. A machine-wide link cannot claim a target also declared by a repo.
 

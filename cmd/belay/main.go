@@ -77,8 +77,8 @@ Flags:
       --color WHEN         color output: auto, always, never (default auto)
       --version            print the version
 
-Positional names or profile packages replace the default selection.
-Groups from --with or a profile's with list are added to that selection.
+Plain belay prunes managed links outside the current selection.
+Positional names or profile packages narrow without pruning; --with only adds.
 Diff prints the plan's content changes as unified diffs without changing files.
 Status reports installed links and deployment issues without changing files.
 Doctor reports layout problems across all packages and groups without writing.
@@ -288,6 +288,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	opts := plan.Options{
 		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars,
 		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt,
+		// A missing inherited profile must not turn defaults into a new selection.
+		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),
 	}
 	build := plan.Build
 	switch command {

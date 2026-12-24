@@ -52,12 +52,14 @@ type RenderFile struct {
 
 // Action is one planned filesystem change.
 type Action struct {
-	Type     ActionType
-	Target   string
-	Source   string
-	Detail   string
-	Home     string // trusted home root for removal actions
-	Previous string // observed destination of a link being replaced or removed
+	Type         ActionType
+	Target       string
+	Source       string
+	Detail       string
+	Home         string            // trusted home root for removal actions
+	Previous     string            // observed destination of a link being replaced or removed
+	ReplaceLinks map[string]string // observed links approved for re-folding
+	cleanup      []string          // destinations of links that disappear during a layout change
 	// RenderFailed distinguishes a failed render from a placement conflict.
 	RenderFailed bool
 	// Files is a Render action's desired directory content, keyed by path
@@ -92,6 +94,8 @@ type Options struct {
 	Packages []string
 	// NoPrune keeps stale links in place.
 	NoPrune bool
+	// Converge permits pruning links outside a complete, resolved selection.
+	Converge bool
 	// Adopt moves existing real files and directories into their link
 	// sources instead of reporting a conflict.
 	Adopt bool
@@ -106,6 +110,7 @@ type Options struct {
 // Plan is an ordered set of actions.
 type Plan struct {
 	ownership ownership
+	selection selectionPolicy
 	Actions   []Action
 	// Packages is the discovered package list, for callers that report on it.
 	Packages []Package
@@ -164,15 +169,20 @@ func Discover(repo string, cfg *manifest.Config) ([]Package, error) {
 
 // Build computes the plan for the selected packages of every repo.
 func Build(opts Options) (*Plan, error) {
+	p, actions, err := deployment(opts)
+	if err != nil {
+		return nil, err
+	}
+	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership, selection: p.selectionPolicy}, nil
+}
+
+func deployment(opts Options) (*planner, []Action, error) {
 	p, err := newPlanner(opts, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	actions, err := p.actions()
-	if err != nil {
-		return nil, err
-	}
-	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership}, nil
+	return p, actions, err
 }
 
 // newPlanner builds the layout and selection. lenient lets selected claimants
@@ -224,26 +234,32 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) 
 	if err != nil {
 		return nil, err
 	}
+	narrow := map[int]bool{}
+	for i, repo := range opts.Repos {
+		if len(repo.Packages) > 0 {
+			narrow[i] = true
+		}
+	}
 	return &planner{
-		l:         l,
-		home:      l.home,
-		selected:  selected,
-		planned:   planned,
-		migrating: map[string]bool{},
-		blocked:   map[string]bool{},
-		replacing: map[string]bool{},
-		adopting:  map[string]bool{},
-		adopt:     opts.Adopt,
-		noPrune:   opts.NoPrune,
-		pending:   opts.Pending,
-		skipPrune: map[string]bool{},
+		l:               l,
+		home:            l.home,
+		selectionPolicy: selectionPolicy{selected: selected, additive: !opts.Converge, narrow: narrow},
+		planned:         planned,
+		migrating:       map[string]bool{},
+		blocked:         map[string]bool{},
+		replacing:       map[string]bool{},
+		adopting:        map[string]bool{},
+		adopt:           opts.Adopt,
+		noPrune:         opts.NoPrune,
+		pending:         opts.Pending,
+		skipPrune:       map[string]bool{},
 	}, nil
 }
 
 type planner struct {
-	l        *layout
-	home     string
-	selected map[owner]bool
+	l    *layout
+	home string
+	selectionPolicy
 
 	planned   map[string]linkEntry
 	migrating map[string]bool
@@ -273,8 +289,8 @@ func (p *planner) actions() ([]Action, error) {
 			failed[a.Target] = true
 		}
 	}
-	actions := append(renderActions, deferFailedPlacements(plans, failed, p.migrating)...)
-	if !p.noPrune {
+	actions := append(renderActions, deferFailedPlacements(plans, failed)...)
+	if !p.noPrune && !p.additive {
 		pruned, err := p.prune(failed)
 		if err != nil {
 			return nil, err
@@ -320,8 +336,13 @@ func (p *planner) placementActions() ([]Action, error) {
 		case dirMissing:
 			dirActions = append(dirActions, Action{Type: Create, Target: dir})
 		case dirOurs:
-			p.migrating[dir] = true
-			dirActions = append(dirActions, Action{Type: Migrate, Target: dir, Previous: dest, Home: p.home, Detail: "folded directory -> files"})
+			a := p.migrationAction(dir, dest)
+			if a.IsConflict() {
+				p.blocked[dir] = true
+			} else {
+				p.migrating[dir] = true
+			}
+			dirActions = append(dirActions, a)
 		case dirForeign:
 			p.blocked[dir] = true
 			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "directory is a symlink not managed by belay"})
@@ -373,6 +394,20 @@ func (p *planner) placementActions() ([]Action, error) {
 	return append(dirActions, linkActions...), nil
 }
 
+func (p *planner) migrationAction(target, dest string) Action {
+	o, _ := p.l.ownership.linkOwner(target, dest)
+	unselected := o.name != "" && !p.selected[o]
+	if p.protects(o) || p.noPrune && unselected {
+		return Action{Type: Conflict, Target: target, Detail: "folded link belongs to an unselected package or group"}
+	}
+	a := Action{Type: Migrate, Target: target, Previous: dest, Home: p.home, Detail: "folded directory -> files"}
+	if unselected {
+		a.Detail += "; removes folded link not in the current selection"
+		a.cleanup = []string{dest}
+	}
+	return a
+}
+
 func (p *planner) linkAction(link linkEntry) (*Action, error) {
 	if link.config {
 		return p.configLinkAction(link)
@@ -393,28 +428,22 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !p.l.ownership.owns(target, resolved) {
-			return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + resolved}, nil
-		}
-		if sameDestination(resolved, source) {
-			return nil, nil
-		}
-		return &Action{Type: Relink, Target: target, Source: source, Previous: resolved, Home: p.home}, nil
+		return p.linkChange(link, resolved)
 	}
 	if p.pending != nil && pathWithin(target, p.pending.Target) {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
 	if info.IsDir() {
 		if link.isDir {
-			ok, err := p.canReplace(target)
+			links, ok, err := p.replaceLinks(target)
 			if err != nil {
 				return nil, err
 			}
 			if ok {
-				return &Action{Type: Replace, Target: target, Source: source, Home: p.home, Detail: "directory -> link"}, nil
+				return p.replaceAction(target, source, links), nil
 			}
 			if p.adopt {
-				return &Action{Type: Adopt, Target: target, Source: source, Detail: "merge target contents into source"}, nil
+				return p.adoptDirectory(target, source)
 			}
 		}
 		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
@@ -452,17 +481,11 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		if sameDestination(resolved, source) {
-			return nil, nil
-		}
-		if !p.l.ownership.owns(target, resolved) {
-			return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + resolved}, nil
-		}
-		return &Action{Type: Relink, Target: target, Source: source, Previous: resolved, Home: p.home}, nil
+		return p.linkChange(link, resolved)
 	}
 	if info.IsDir() {
 		if !local && p.adopt && sourceInfo.IsDir() {
-			return &Action{Type: Adopt, Target: target, Source: source, Detail: "merge target contents into source"}, nil
+			return p.adoptDirectory(target, source)
 		}
 		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
 	}
@@ -472,105 +495,78 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
 }
 
-// canReplace reports whether target contains only directories and managed
-// links. Links at planned nodes must match; unplanned links can be pruned
-// as part of the replacement, even when their destinations no longer exist.
-func (p *planner) canReplace(target string) (bool, error) {
+// A narrowing can repair selected links, but cannot take over a link known
+// to belong to a different, unselected package or group.
+func (p *planner) linkChange(link linkEntry, dest string) (*Action, error) {
+	target, source := link.target, link.source
+	o, ours := p.l.ownership.linkOwner(target, dest)
+	if !ours {
+		return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + dest}, nil
+	}
+	if sameDestination(dest, source) {
+		return nil, nil
+	}
+	if p.protects(o) {
+		return &Action{Type: Conflict, Target: target, Detail: "symlink belongs to an unselected package or group"}, nil
+	}
+	return &Action{Type: Relink, Target: target, Source: source, Previous: dest, Home: p.home}, nil
+}
+
+func (p *planner) mayPrune(o owner) bool { return !p.noPrune && !p.additive && !p.narrow[o.repo] }
+
+func (p *planner) replaceAction(target, source string, links map[string]string) *Action {
+	a := &Action{Type: Replace, Target: target, Source: source, Home: p.home, ReplaceLinks: links, Detail: "directory -> link"}
+	var removed []string
+	for path, dest := range links {
+		if p.l.nodes[path] == nil {
+			removed = append(removed, Abbrev(path, p.home))
+			a.cleanup = append(a.cleanup, dest)
+		}
+	}
+	if len(removed) > 0 {
+		sort.Strings(removed)
+		a.Detail += "; not in the current selection: " + strings.Join(removed, ", ")
+	}
+	return a
+}
+
+// replaceLinks records exactly the links re-folding may remove. A new or
+// changed entry makes a stale replacement unsafe, even if it is also ours.
+func (p *planner) replaceLinks(target string) (map[string]string, bool, error) {
+	links := map[string]string{}
 	ok := true
 	err := filepath.WalkDir(target, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		if path != target && d.Type()&os.ModeSymlink != 0 {
-			resolved, err := ReadLinkDestination(path)
+			dest, err := ReadLinkDestination(path)
 			if err != nil {
 				return err
 			}
-			if p.l.ownership.owns(path, resolved) {
-				n := p.l.nodes[path]
-				if n == nil && !p.noPrune || n != nil && sameDestination(resolved, n.source) {
-					return nil
-				}
-				if link, ok := p.planned[path]; ok && sameDestination(resolved, link.source) {
-					return nil
-				}
+			if p.canFoldLink(path, dest) {
+				links[path] = dest
+				return nil
 			}
 		}
 		ok = false
 		return filepath.SkipAll
 	})
-	return ok && err == nil, err
+	return links, ok && err == nil, err
 }
 
-func (p *planner) pruneRoots() []string {
-	roots := map[string]bool{p.home: true}
-	for target, n := range p.l.nodes {
-		if !n.isDir || !p.l.real[target] || !pathWithin(target, p.home) {
-			continue
-		}
-		for o := range n.pkgs {
-			if p.selected[o] {
-				roots[target] = true
-				break
-			}
-		}
+func (p *planner) canFoldLink(path, dest string) bool {
+	o, ok := p.l.ownership.linkOwner(path, dest)
+	if !ok || p.protects(o) {
+		return false
 	}
-	sorted := make([]string, 0, len(roots))
-	for root := range roots {
-		sorted = append(sorted, root)
+	if n := p.l.nodes[path]; n != nil && sameDestination(dest, n.source) {
+		return true
 	}
-	sort.Strings(sorted)
-	return sorted
-}
-
-func (p *planner) prune(failed map[string]bool) ([]Action, error) {
-	seen := map[string]bool{}
-	var actions []Action
-	dirs := directoryScan{home: p.home, checked: map[string]bool{}}
-	for _, root := range p.pruneRoots() {
-		if p.underMigrating(root) || underAny(root, p.replacing) || underAny(root, p.adopting) {
-			continue
-		}
-		real, err := dirs.real(root)
-		if err != nil {
-			return nil, err
-		}
-		if !real {
-			continue
-		}
-		entries, err := listDir(root)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range entries {
-			if d.Type()&os.ModeSymlink == 0 {
-				continue
-			}
-			path := filepath.Join(root, d.Name())
-			if seen[path] {
-				continue
-			}
-			if p.skipPrune[path] || underAny(path, p.replacing) || underAny(path, p.adopting) {
-				continue
-			}
-			// Preserve folded links until a run can migrate them to real directories.
-			if _, planned := p.planned[path]; planned || p.l.real[path] {
-				continue
-			}
-			resolved, err := ReadLinkDestination(path)
-			if err != nil {
-				continue // vanished or unreadable: leave it
-			}
-			// Keep the last good output reachable while its tree cannot render.
-			if !p.l.ownership.owns(path, resolved) || underFailedRender(resolved, failed) {
-				continue
-			}
-			seen[path] = true
-			actions = append(actions, Action{Type: Prune, Target: path, Previous: resolved, Home: p.home})
-		}
+	if link, ok := p.planned[path]; ok {
+		return sameDestination(dest, link.source)
 	}
-	sort.Slice(actions, func(i, j int) bool { return actions[i].Target < actions[j].Target })
-	return actions, nil
+	return p.l.nodes[path] == nil && p.mayPrune(o)
 }
 
 // pathWithin reports whether path is root or below it, lexically.
@@ -582,27 +578,46 @@ func pathWithin(path, root string) bool {
 	return strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
-// deferFailedPlacements keeps a folded link intact if its migration would
-// leave out a replacement. Its dependent actions must wait as well.
-func deferFailedPlacements(actions []Action, failed, migrating map[string]bool) []Action {
+// AfterRenderFailure filters an unapplied suffix after a generated tree
+// failed to write. The same rules apply to failures found during planning.
+func AfterRenderFailure(actions []Action, generated string) []Action {
+	return deferFailedPlacements(slices.Clone(actions), map[string]bool{generated: true})
+}
+
+// Keep folded links intact if migration would leave out a replacement.
+func deferFailedPlacements(actions []Action, failed map[string]bool) []Action {
 	if len(failed) == 0 {
 		return actions
 	}
+	migrating := map[string]bool{}
+	for _, a := range actions {
+		if a.Type == Migrate {
+			migrating[a.Target] = true
+		}
+	}
 	deferred := map[string]bool{}
 	for _, a := range actions {
-		if a.Source == "" || !underAny(a.Source, failed) {
+		if a.Type == Migrate && deferCleanup(a, failed) {
+			deferred[a.Target] = true
+		}
+		if a.Source == "" || !underFailedRender(a.Source, failed) {
 			continue
 		}
 		deferred[a.Target] = true
-		for d := filepath.Dir(a.Target); d != filepath.Dir(d); d = filepath.Dir(d) {
-			if migrating[d] {
-				deferred[d] = true
-				break
-			}
+		if parent := nearestAncestor(a.Target, migrating); parent != "" {
+			deferred[parent] = true
 		}
 	}
-	// Keep the migration markers so pruning still skips the folded subtree.
-	return slices.DeleteFunc(actions, func(a Action) bool { return underAny(a.Target, deferred) })
+	return slices.DeleteFunc(actions, func(a Action) bool {
+		return underAny(a.Target, deferred) || deferCleanup(a, failed)
+	})
+}
+
+func deferCleanup(a Action, failed map[string]bool) bool {
+	if a.Type == Prune {
+		return holdPrune(a.Previous, failed)
+	}
+	return slices.ContainsFunc(a.cleanup, func(dest string) bool { return holdPrune(dest, failed) })
 }
 
 func underAny(path string, set map[string]bool) bool {
@@ -617,12 +632,16 @@ func underAny(path string, set map[string]bool) bool {
 // underMigrating reports whether path is inside a directory that will be
 // replaced by a real directory this run.
 func (p *planner) underMigrating(path string) bool {
+	return nearestAncestor(path, p.migrating) != ""
+}
+
+func nearestAncestor(path string, dirs map[string]bool) string {
 	for d := filepath.Dir(path); ; d = filepath.Dir(d) {
-		if p.migrating[d] {
-			return true
+		if dirs[d] {
+			return d
 		}
 		if d == filepath.Dir(d) {
-			return false
+			return ""
 		}
 	}
 }

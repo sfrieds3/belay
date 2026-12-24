@@ -35,8 +35,11 @@ them, and `cmd/belay` is the CLI.
   An optional group may share a leaf target (file or config link) with a
   repo default owner or a different optional group, even across repos.
   Selecting both claimants is a duplicate-target error.
-- Pruning only removes our links that the full plan would not place, so a
-  single-repo run never prunes another repo's links.
+- Plain deploys prune owned links outside the current selection, never links
+  from repos outside the run. CLI names, `--with`, and profile `packages`
+  narrow deployment without pruning the narrowed scope. Inventory checks only
+  direct entries in home, known layout directories, and marked directories;
+  it never descends through symlinks.
 
 ## Helping users configure
 

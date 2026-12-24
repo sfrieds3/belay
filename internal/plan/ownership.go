@@ -9,8 +9,8 @@ import (
 // ownership is the run's source inventory, including unselected packages.
 // An external config source confers ownership only at its configured target.
 type ownership struct {
-	roots, packages, sources map[string]owner
-	explicit                 map[string][]configLink
+	roots, packages, entries, configured map[string]owner
+	explicit                             map[string][]configLink
 }
 
 func (l *layout) indexRepoRoots() {
@@ -25,29 +25,30 @@ func (l *layout) indexOwnership() {
 	for _, pkg := range l.pkgs {
 		o := owner{repo: pkg.Repo, name: pkg.Name}
 		l.ownership.packages[canonical(pkg.Dir)] = o
-		l.ownership.addSource(filepath.Join(pkg.Dir, generatedDir), o)
+		l.ownership.addSource(l.ownership.entries, filepath.Join(pkg.Dir, generatedDir), o)
 	}
 	for _, cl := range l.config {
 		l.ownership.explicit[cl.target] = append(l.ownership.explicit[cl.target], cl)
-		if cl.owner != localLinksOwner {
-			l.ownership.addSource(cl.source, cl.owner)
-			l.ownership.addSource(canonical(cl.source), cl.owner)
-		}
+		l.ownership.addSource(l.ownership.configured, cl.source, cl.owner)
+		l.ownership.addSource(l.ownership.configured, canonical(cl.source), cl.owner)
 	}
 }
 
-func (i ownership) addSource(source string, o owner) {
+func (i ownership) addSource(sources map[string]owner, source string, o owner) {
 	path := entryPath(source)
-	if _, ok := ancestorOwner(path, i.roots); ok {
-		if _, exists := i.sources[path]; !exists {
-			i.sources[path] = o
+	if repo, ok := ancestorOwner(path, i.roots); ok {
+		if repo.repo != o.repo {
+			o = repo
+		}
+		if _, exists := sources[path]; !exists {
+			sources[path] = o
 		}
 	}
 }
 
 func (i ownership) addEntries(dir string, o owner, alts []alternate) {
 	for _, a := range alts {
-		i.addSource(filepath.Join(dir, a.file), o)
+		i.addSource(i.entries, filepath.Join(dir, a.file), o)
 	}
 }
 
@@ -76,14 +77,20 @@ func (i ownership) linkOwner(target, dest string) (owner, bool) {
 		}
 	}
 	path := entryPath(dest)
-	if o, ok := ancestorOwner(path, i.sources); ok {
+	if o, ok := ancestorOwner(path, i.entries); ok {
 		return o, true
 	}
 	resolved := canonical(dest)
-	if resolved != path {
-		if o, ok := ancestorOwner(resolved, i.sources); ok {
-			return o, true
-		}
+	if o, ok := ancestorOwner(resolved, i.entries); ok {
+		return o, true
+	}
+	// A config link can name a source inside a package without changing who
+	// owns other links that use that package's deployable entries.
+	if o, ok := ancestorOwner(path, i.configured); ok {
+		return o, true
+	}
+	if o, ok := ancestorOwner(resolved, i.configured); ok {
+		return o, true
 	}
 	if _, err := os.Stat(dest); os.IsNotExist(err) {
 		if o, ok := ancestorOwner(resolved, i.roots); ok {

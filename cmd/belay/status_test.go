@@ -73,9 +73,9 @@ func TestStatusAcrossReposAndProfiles(t *testing.T) {
 	if code, _, stderr := exec(t, "--home", home); code != 0 {
 		t.Fatalf("deploy = %d: %s", code, stderr)
 	}
-	checkStatus(t, 0, append(args, "--profile", "base"), []string{
-		"managed " + repoA + " [pa]:", "managed " + repoB + " [pb]:", "[demo]: ~/.config/demo", "in sync",
-	}, []string{"prune:", "create:"})
+	checkStatus(t, 1, append(args, "--profile", "base"), []string{
+		"managed " + repoA + " [pa]:", "managed " + repoB + " [pb]:", "[demo]: ~/.config/demo", "prune: - ~/.config/demo (not in the current selection)",
+	}, []string{"in sync", "create:"})
 	checkStatus(t, 2, append(args, "-C", repoA, "--profile", "base"), []string{"foreign: ~/.config/common/b.conf", "conflict:"}, []string{"prune: - ~/.config/common/b.conf"})
 }
 

@@ -23,8 +23,11 @@ type Result struct {
 // manages; links into any of them are stored relative, others absolute.
 func Run(p *plan.Plan, roots []string) Result {
 	var res Result
-	var failedRender []string
-	for _, a := range p.Actions {
+	var failedDirs []string
+	actions := p.Actions
+	for len(actions) > 0 {
+		a := actions[0]
+		actions = actions[1:]
 		if a.IsConflict() {
 			res.Conflicts++
 			continue
@@ -34,13 +37,17 @@ func Run(p *plan.Plan, roots []string) Result {
 			// nothing here, so it is neither applied nor an error.
 			continue
 		}
-		// Never link to a generated tree this run failed to write.
-		if a.Source != "" && withinAny(a.Source, failedRender) {
+		if withinAny(filepath.Dir(a.Target), failedDirs) {
 			continue
 		}
 		if err := one(a, p, roots); err != nil {
 			if a.Type == plan.Render {
-				failedRender = append(failedRender, a.Target)
+				actions = plan.AfterRenderFailure(actions, a.Target)
+			}
+			// Don't create through a folded (or newly foreign) symlink if its
+			// migration failed, or through a parent we couldn't create.
+			if createsDirectory(a) {
+				failedDirs = append(failedDirs, a.Target)
 			}
 			res.Errors = append(res.Errors, fmt.Errorf("%s %s: %w", a.Type, a.Target, err))
 			continue
@@ -48,6 +55,10 @@ func Run(p *plan.Plan, roots []string) Result {
 		res.Applied++
 	}
 	return res
+}
+
+func createsDirectory(a plan.Action) bool {
+	return a.Type == plan.Migrate || a.Type == plan.Create && a.Source == ""
 }
 
 func one(a plan.Action, p *plan.Plan, roots []string) error {
@@ -78,7 +89,7 @@ func one(a plan.Action, p *plan.Plan, roots []string) error {
 	case plan.Relink:
 		return relink(a.Target, linkDestination(a.Target, a.Source, roots), a.Previous, p)
 	case plan.Replace:
-		return replace(a.Target, a.Source, roots, p)
+		return replace(a, roots, p)
 	case plan.Adopt:
 		return adopt(a.Target, a.Source, roots, p)
 	case plan.Prune:
@@ -144,7 +155,8 @@ func withinAny(path string, roots []string) bool {
 
 // replace swaps a real directory for one link after checking that it holds
 // only directories and repo-owned symlinks, including dangling ones.
-func replace(target, source string, roots []string, p *plan.Plan) error {
+func replace(a plan.Action, roots []string, p *plan.Plan) error {
+	target, source := a.Target, a.Source
 	var dirs []string
 	type oldLink struct{ path, dest string }
 	var links []oldLink
@@ -163,8 +175,8 @@ func replace(target, source string, roots []string, p *plan.Plan) error {
 		if err != nil {
 			return err
 		}
-		if !p.OwnsLink(path, dest) {
-			return fmt.Errorf("refusing to replace directory: %s is a foreign symlink", path)
+		if expected, ok := a.ReplaceLinks[path]; !ok || dest != expected || !p.OwnsLink(path, dest) {
+			return fmt.Errorf("refusing to replace directory: unexpected link %s", path)
 		}
 		links = append(links, oldLink{path, dest})
 		return nil
@@ -216,6 +228,9 @@ func adopt(target, source string, roots []string, p *plan.Plan) error {
 		return err
 	}
 	if info.IsDir() {
+		if err := p.CheckAdopt(target); err != nil {
+			return err
+		}
 		if !sourceInfo.IsDir() || sourceInfo.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("refusing to adopt directory into non-directory %s", source)
 		}
