@@ -35,6 +35,16 @@ An optional group (`[optional.NAME]`) can hold packages one level down or select
 
 Package names cannot be `links` or start with `optional.`; those names are reserved for config links. An optional group cannot be named `all`, which selects every group in `--with all`.
 
+## Getting started
+
+```sh
+belay init ~/dotfiles   # record the repo in the local config
+belay -n                # preview what would be linked
+belay                   # link it
+```
+
+`belay init [DIR]` adds DIR (default: the current git root) to the local config, so a bare `belay` works from anywhere. It deploys nothing and is safe to rerun. If the repo defines profiles, init lists them and `-p NAME` records one for this machine. The default git root must hold a `.belay/config.toml` or a package, while an explicit DIR may be a new, empty repo; home and its parents are rejected. New keys go above an existing config's contents, which are kept as they are. When recording the repo or profile would mean changing an existing line, init prints the edit and exits `2`. `-n` previews and exits `1` if anything would change. To deploy a package named `init`, use `belay -- init`.
+
 ## Folding
 
 The layout is decided from the repo, across all packages (default and optional groups), never from what already exists in `$HOME`. A target directory is created real, with its contents linked individually, when any of these holds:
@@ -213,6 +223,7 @@ email = "demo@example.com"
 
 ```
 belay [flags] [PACKAGE|GROUP...]
+belay init [flags] [DIR]
 belay diff [flags] [PACKAGE|GROUP...]
 belay status [flags] [PACKAGE|GROUP...]
 belay doctor [flags]

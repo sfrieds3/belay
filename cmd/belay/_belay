@@ -11,6 +11,7 @@ _belay() {
   local -a names flags common commands
   local cmd literal w i npos=0
   commands=(
+    'init:record a dotfiles repo in the local config'
     'add:move a file into a package and link it'
     'completion:print a shell completion script'
     'diff:show plan changes as content diffs'
@@ -43,6 +44,7 @@ _belay() {
   common=(-C --dir --home -p --profile --local-config --no-local --color --version --help)
   case $cmd in
     '') flags=($common -w --with -n --check --no-prune --adopt --backup -q --quiet --json --names) ;;
+    init) flags=(-p --profile --local-config -n --check --help) ;;
     add) flags=($common -n --check -q --quiet) ;;
     completion) flags=(--help) ;;
     diff) flags=($common -w --with --no-prune --adopt --backup -q --quiet) ;;
@@ -73,6 +75,7 @@ _belay() {
 
   case $cmd in
     completion) _values 'shell' zsh bash fish; return ;;
+    init) _directories; return ;;
     doctor|vars) return ;;
     add) (( npos == 0 )) && { _files; return } ;;
     unlink) names=(${(f)"$(belay unlink --names 2>/dev/null)"}) ;;

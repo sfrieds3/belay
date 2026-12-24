@@ -43,6 +43,7 @@ scope overrides per repo, and pick a profile.
 
 Usage:
   belay [flags] [PACKAGE|GROUP...]
+  belay init [flags] [DIR]
   belay diff [flags] [PACKAGE|GROUP...]
   belay status [flags] [PACKAGE|GROUP...]
   belay doctor [flags]
@@ -83,6 +84,8 @@ Flags:
       --color WHEN         color output: auto, always, never (default auto)
       --version            print the version
 
+Init records DIR (default: the current git root) in the local config so a bare
+belay works from anywhere; see belay init --help.
 Plain belay prunes managed links outside the current selection.
 Positional names or profile packages narrow without pruning; --with only adds.
 Diff prints the plan's content changes as unified diffs without changing files.
@@ -179,6 +182,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stderr, "belay: %s does not accept %s (see %s --help)\n", label, name, strings.TrimSpace("belay "+command))
 		return 2
+	}
+	if command == "init" {
+		if len(args) > 1 {
+			printHelp(stderr, fs, cmd)
+			return 2
+		}
+		return cmdInit(args, profile, localConfig, check, stdout, stderr)
 	}
 	if command == "completion" {
 		if err := cmdCompletion(args, stdout); err != nil {
@@ -414,7 +424,7 @@ func resolve(local *manifest.Config) (string, error) {
 	if local != nil && local.Repo != "" {
 		return local.Repo, nil
 	}
-	const hint = "name one with -C DIR, or set repos in the local config"
+	const hint = "name one with -C DIR, or record one with belay init DIR"
 	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, ".git")) }); found != "" {
 		// A git project without packages is not a dotfiles repo: running it
 		// would prune the links that point into it.
