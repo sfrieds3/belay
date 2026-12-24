@@ -48,7 +48,10 @@ them, and `cmd/belay` is the CLI.
 - A target has one owner. Duplicate targets are errors that name both owners.
   An optional group may share a leaf target (file or config link) with a
   repo default owner or a different optional group, even across repos.
-  Selecting both claimants is a duplicate-target error.
+  Selecting both claimants is a duplicate-target error unless a top-level
+  local `[links]` entry overrides the repo config links at that target. An
+  override never masks a package file. Retain shadowed configured sources
+  for ownership checks at that exact target.
 - Plain deploys prune owned links outside the current selection, never links
   from repos outside the run. CLI names, `--with`, and profile `packages`
   narrow deployment without pruning the narrowed scope. Inventory checks only

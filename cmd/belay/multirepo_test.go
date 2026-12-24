@@ -95,7 +95,7 @@ packages = ["pb"]
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append([]string{"-n", "--home", home}, tc.args...)...)
-			warnings := 3
+			warnings := 4
 			if tc.name == "no local config" {
 				warnings = 0
 			}
@@ -116,7 +116,7 @@ packages = ["pb"]
 		t.Fatalf("link destination = %q, %v; want %q", got, err, source)
 	}
 	code, out, stderr := exec(t, append([]string{"status"}, base...)...)
-	if code != 0 || !onlyDeprecations(stderr, 3) || !strings.Contains(out, "managed local [links]: ~/.config/local.conf") || strings.Contains(out, "foreign:") {
+	if code != 0 || !onlyDeprecations(stderr, 4) || !strings.Contains(out, "managed local [links]: ~/.config/local.conf") || strings.Contains(out, "foreign:") {
 		t.Fatalf("status = %d, out=%q stderr=%q", code, out, stderr)
 	}
 	if code, out, stderr := exec(t, append([]string{"doctor"}, base...)...); code != 0 {
@@ -146,9 +146,9 @@ func TestMachineWideLocalLinkCollisions(t *testing.T) {
 [projects.%q.links]
 %q = "pa/dot-config/common/a.conf"
 `, repoA, repoB, repoA, filepath.Join(home, ".tool")))
-	code, _, stderr = exec(t, "--home", home, "-n")
-	if code != 2 || !strings.Contains(stderr, "duplicate target ~/.tool") || !strings.Contains(stderr, "links in "+repoA+" and local [links]") {
-		t.Fatalf("project collision = %d %q", code, stderr)
+	code, out, stderr := exec(t, "--home", home, "-n")
+	if code != 1 || !strings.Contains(out, "+ ~/.tool -> ~/source.conf") || !onlyDeprecations(stderr, 1) {
+		t.Fatalf("project override = %d, out=%q stderr=%q", code, out, stderr)
 	}
 }
 
@@ -194,8 +194,11 @@ func TestLocalLinkScopeErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			localConfig(t, fmt.Sprintf("repos = [%q, %q]\n%s\n'~/.tool' = 'pa/tool'\n", repoA, repoB, tc.links))
 			code, _, stderr := exec(t, append([]string{"--home", home, "-n"}, tc.args...)...)
-			if code != 2 || !strings.Contains(stderr, tc.want) || !strings.Contains(stderr, "[projects]") {
+			if code != 2 || !strings.Contains(stderr, tc.want) {
 				t.Fatalf("scope error = %d %q", code, stderr)
+			}
+			if tc.links == "[links]" && strings.Contains(stderr, "[projects]") {
+				t.Fatalf("relative local source recommends deprecated configuration: %q", stderr)
 			}
 		})
 	}

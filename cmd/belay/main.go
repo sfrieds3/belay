@@ -482,6 +482,12 @@ func formatAction(a plan.Action, home string, p painter) string {
 		symbol = string(a.Type)
 	}
 	line := p.marker(symbol) + " " + target
+	switch a.Type {
+	case plan.Create, plan.Relink, plan.Replace, plan.Adopt, plan.Backup:
+		if a.Source != "" {
+			line += " -> " + plan.Abbrev(a.Source, home)
+		}
+	}
 	if a.Detail != "" {
 		line += " " + p.dim("("+a.Detail+")")
 	}

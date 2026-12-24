@@ -93,7 +93,8 @@ type Options struct {
 	Repos []RepoSpec
 	Home  string
 	// LocalLinks are machine-wide target -> source placements, independent of
-	// repo roots. Both sides must be absolute or relative to home via ~/.
+	// repo roots. They override repo config links at the same target. Both
+	// sides must be absolute or relative to home via ~/.
 	LocalLinks map[string]string
 	// LocalShared keeps matching machine-wide shared entries on explicit repo
 	// runs. Unmatched entries may refer to repos not included in the run.
@@ -528,15 +529,25 @@ func (p *planner) linkChange(link linkEntry, info fs.FileInfo, dest string) (*Ac
 	target, source := link.target, link.source
 	o, ours := p.l.ownership.linkOwner(target, dest)
 	if !ours {
-		return p.backupConflict(link, info, "symlink not managed by belay: "+dest)
+		return p.backupConflict(link, info, "symlink not managed by belay: "+dest+"; check its destination, then move the symlink aside or use --backup")
 	}
 	if sameDestination(dest, source) {
 		return nil, nil
 	}
-	if p.protects(o) {
+	if p.protects(o) && !p.overridesConfigLink(link, dest) {
 		return &Action{Type: Conflict, Target: target, Detail: "symlink belongs to an unselected package or group"}, nil
 	}
 	return &Action{Type: Relink, Target: target, Source: source, Previous: dest, Home: p.home}, nil
+}
+
+// Selection protects unselected packages and groups, except at a target
+// where a local link explicitly overrides a repo's configured link.
+func (p *planner) overridesConfigLink(link linkEntry, dest string) bool {
+	if link.pkg != localLinksOwner {
+		return false
+	}
+	old, ok := p.l.claimant(p.planned, link.target, dest)
+	return ok && old.config && old.pkg != localLinksOwner
 }
 
 func (p *planner) mayPrune(o owner) bool { return !p.noPrune && !p.additive && !p.narrow[o.repo] }

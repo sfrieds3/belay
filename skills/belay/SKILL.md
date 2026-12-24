@@ -17,7 +17,7 @@ depth (`pkg/dot-config/nvim/init.lua` -> `~/.config/nvim/init.lua`).
 - **Repo root resolution:** `-C DIR`, else the local config's `repos` list, else the nearest `.belay/config.toml` walking up, else the git root if it holds a package. There is no cwd fallback, and home or a parent of it is rejected.
 
 Never invent a second config format. Repo settings go under `.belay/`, machine
-settings in the local config. Top-level local `[links]` are machine-wide and are not merged into each repo.
+settings in the local config.
 
 ## First-time setup
 
@@ -37,7 +37,7 @@ belay -C DIR -n              # one repo only; needed for a new, empty repo
 
 Output markers: `+` create, `~` relink/migrate/replace, `-` prune, `!` conflict,
 `?` missing source (skipped, not an error). Exit codes: 0 ok, 1 pending changes
-under `--check`, 2 conflicts/errors.
+under `--check`, 2 conflicts/errors. New and repointed links show `TARGET -> SOURCE`.
 
 ## Common recipes
 
@@ -75,26 +75,6 @@ with = ["desk"]
 
 Pick it on the machine: put `profile = "work"` at the top level of the local config (`~/.config/belay/config.toml`, or `$XDG_CONFIG_HOME/belay/config.toml` if set), or run `belay init -p work REPO`. Plain `belay` then deploys the defaults plus `desk` and removes managed links outside that selection; preview with `belay -n`, keep them with `--no-prune`, or override the choice for one run with `-p NAME`. Naming packages or groups or passing `--with` only adds or repairs links. With multiple repos, each repo defines what the profile adds there. `-C` can run a repo that doesn't define the local choice; an unknown `-p` still fails. For older settings, use the README's [migration table](https://github.com/sfrieds3/belay#migrate-legacy-config).
 
-**Add a machine-wide link:** put it in the top-level `[links]` table in the local config. It is planned once regardless of repo selection and deployed when no positional package or group names are given. Use an absolute or `~/...` source, which may be outside all repos. A machine-wide link cannot claim a target also declared by a repo.
-
-```toml
-[links]
-"~/.local/bin/demo" = "~/code/demo/bin/demo"
-```
-
-**Override a repo on one machine:** scope local settings to a repo path. Project entries are merged last and can replace a link declared by that repo.
-
-```toml
-[projects."~/dotfiles"]
-shared = ["ssh"]
-
-[projects."~/dotfiles".links]
-"~/.config/demo.conf" = "extras/demo.conf"
-```
-
-Links into external checkouts differ per machine; a missing source is skipped
-(not an error), and a project-scoped entry can repoint the target.
-
 **Per-machine file content (templates):** name a file `*.tmpl` and belay
 renders it with Go `text/template` into `<package>/.belay/generated/`, linking
 the target there. Data: `.OS`, `.Arch`, `.Hostname`, `.User`, `.Home`, and
@@ -109,10 +89,6 @@ won't render over files git tracks.
 
 **Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` for a group that should deploy automatically on macOS. Naming packages or groups deploys only those, without the profile's groups; `--with GROUP` adds a group. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 
-**Explicit links:** `[links]` (target -> source) places a single link, whole dir
-or file, at an exact path. The parent is created real, so it is never buried in a
-package's whole-dir link. Group-scoped links go under `[optional.NAME.links]`.
-
 **Bring one existing file under management:** `belay add PATH PACKAGE` moves a
 file or directory from home into the package with `dot-` renaming
 (`~/.config/foo` -> `PACKAGE/dot-config/foo`), creating the package if needed,
@@ -121,11 +97,23 @@ the package's plan has a conflict; when a lone package would link an existing
 parent like `~/.demo` whole, add `shared = ["~/.demo"]` first. Use `--adopt` instead to
 pull in many existing files at once.
 
+## Explicit links
+
+You probably don't need this; use a package. If you need an explicit link, the left side is where the link goes, and the right side is what it points to:
+
+```toml
+[links]
+"~/.local/bin/demo" = "~/code/demo/bin/demo"
+```
+
+**Every machine:** put it in the repo's `[links]`. **Only this machine:** put it in the local config's `[links]`. The local link wins at the same target, even over a group link, but a collision with a package file is an error. A repo's `[optional.NAME.links]` is for links that come with that group.
+
+Use `~/...` or absolute paths for local sources; only repo sources can be repo-relative. A missing source is reported and skipped, never falling back to the repo link. Local links aren't deployed by positional package or group names, and `unlink GROUP` doesn't remove them. If removing a local override leaves an unrecognized outside-repo symlink, check its destination and move it aside or use `--backup`. Migrate old local project-scoped and optional link tables to local `[links]`, or to the repo group if the links should follow that group.
+
 ## Guardrails
 
 - Show the `-n` plan before writing to a user's home or editing their config.
 - A real file or foreign symlink at a target is a conflict: belay will not
   touch it. Ask the user to move it aside.
-- Local `[optional.NAME.links]` still need a `[projects."PATH"]` scope with multiple repos. Top-level local `[links]` do not.
 - Completion: `belay completion zsh|bash|fish` (zsh autoloads `_belay` from
   `fpath`).
