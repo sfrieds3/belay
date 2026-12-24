@@ -1382,6 +1382,7 @@ func TestAdoptFile(t *testing.T) {
 	repo, home := setup(t)
 	source := filepath.Join(repo, "git", "dot-gitconfig")
 	write(t, source, "repo")
+	commitAdoptFixture(t, repo)
 	target := filepath.Join(home, ".gitconfig")
 	write(t, target, "home")
 
@@ -1417,6 +1418,7 @@ func TestAdoptDir(t *testing.T) {
 	// A colliding file and a repo-only file.
 	write(t, filepath.Join(source, "nvim", "init.lua"), "repo init")
 	write(t, filepath.Join(source, "nvim", "only-repo.lua"), "repo only")
+	commitAdoptFixture(t, repo)
 
 	target := filepath.Join(home, ".demo")
 	write(t, filepath.Join(target, "nvim", "init.lua"), "home init")
@@ -1451,8 +1453,8 @@ func TestAdoptTypeMismatch(t *testing.T) {
 
 	p := build(t, repo, home, "", adoptOpt)
 	res := apply.Run(p, []string{repo})
-	if len(res.Errors) == 0 {
-		t.Fatalf("expected a type-mismatch error, got %v", res)
+	if res.Conflicts != 1 || len(res.Errors) != 0 {
+		t.Fatalf("expected a plan-time type-mismatch conflict, got %v", res)
 	}
 	// Nothing moved: the repo file and the home directory are both intact.
 	if info, err := os.Lstat(filepath.Join(source, "nvim", "x")); err != nil || !info.Mode().IsRegular() {

@@ -392,3 +392,31 @@ func TestRenderRefusesSymlinks(t *testing.T) {
 		})
 	}
 }
+
+func TestAdoptRechecksUnrecoverableSource(t *testing.T) {
+	for _, name := range []string{"pkg/dot-demo", "pkg/.belay/generated/dot-demo"} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			source, target := filepath.Join(repo, name), filepath.Join(t.TempDir(), ".demo")
+			write(t, target, "home")
+			// The source appeared since the action was planned.
+			write(t, source, "repo")
+			a := plan.Action{Type: plan.Adopt, Target: target, Source: source}
+			if res := runActions(t, []plan.Action{a}, []string{repo}); len(res.Errors) != 1 {
+				t.Fatalf("wanted safety refusal, got %+v", res)
+			}
+			if readFile(t, target) != "home" || readFile(t, source) != "repo" {
+				t.Fatal("adopt touched the target or source")
+			}
+		})
+	}
+}
+
+func TestAdoptRefusesOverlappingDirectories(t *testing.T) {
+	target := filepath.Join(t.TempDir(), ".demo")
+	write(t, filepath.Join(target, "keep"), "home")
+	res := runActions(t, []plan.Action{{Type: plan.Adopt, Target: target, Source: target}}, nil)
+	if len(res.Errors) != 1 || readFile(t, filepath.Join(target, "keep")) != "home" {
+		t.Fatalf("overlapping adoption did not leave target alone: %+v", res)
+	}
+}

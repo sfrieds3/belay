@@ -387,7 +387,11 @@ func (p *planner) placementActions() ([]Action, error) {
 			case Replace:
 				p.replacing[a.Target] = true
 			case Adopt:
-				p.adopting[a.Target] = true
+				if err := CheckAdoption(a.Target, a.Source, p.l.ownership.owns); err != nil {
+					a = &Action{Type: Conflict, Target: a.Target, Detail: err.Error()}
+				} else {
+					p.adopting[a.Target] = true
+				}
 			}
 			linkActions = append(linkActions, *a)
 		}
