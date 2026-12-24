@@ -59,7 +59,7 @@ flags that affect it; see belay COMMAND --help.
 Flags:
   -C, --dir DIR            repo root to run (repeatable; default: the repos in
                            the local config, else the .belay/config.toml or git
-                           root found by walking up)
+                           root with packages found by walking up)
       --home DIR           target home (default: $HOME)
   -w, --with GROUP         deploy an optional group (repeatable; all = every
                            group)
@@ -245,7 +245,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		active = local.Profile
 	}
 	cfgHome := configHome()
-	roots, err := repoRoots(dirs, local, active, cfgHome, nil)
+	roots, err := repoRoots(dirs, local, active, cfgHome, targetHome(home), nil)
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -400,13 +400,10 @@ func localConfigPath(flagValue string) string {
 	return filepath.Join(os.Getenv("HOME"), ".config", "belay", "config.toml")
 }
 
-// resolve finds the repo root: the flag, else the nearest .belay/config.toml
-// walking up, else the local config repo key, else the git toplevel, else the
-// current directory.
-func resolve(dir string, local *manifest.Config) (string, error) {
-	if dir != "" {
-		return filepath.Abs(dir)
-	}
+// resolve finds the repo root when none is configured: the nearest
+// .belay/config.toml walking up, else the local config repo key, else the git
+// toplevel if it holds packages. The current directory is never a fallback.
+func resolve(local *manifest.Config) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -415,12 +412,22 @@ func resolve(dir string, local *manifest.Config) (string, error) {
 		return found, nil
 	}
 	if local != nil && local.Repo != "" {
-		return filepath.Abs(manifest.ExpandHome(local.Repo, ""))
+		return local.Repo, nil
 	}
+	const hint = "name one with -C DIR, or set repos in the local config"
 	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, ".git")) }); found != "" {
+		// A git project without packages is not a dotfiles repo: running it
+		// would prune the links that point into it.
+		pkgs, err := plan.Discover(found, manifest.Default())
+		if err != nil {
+			return "", err
+		}
+		if len(pkgs) == 0 {
+			return "", fmt.Errorf("no dotfiles repo found (%s has no %s and no packages); %s", found, manifest.RepoConfigRel, hint)
+		}
 		return found, nil
 	}
-	return cwd, nil
+	return "", fmt.Errorf("no dotfiles repo found; %s", hint)
 }
 
 func walkUp(dir string, match func(string) bool) string {

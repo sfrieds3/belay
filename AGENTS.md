@@ -19,6 +19,9 @@ them, and `cmd/belay` is the CLI.
 
 - The plan is stateless: derive everything from the repos and the filesystem,
   never from a state file.
+- A repo is always named or recognized: `-C`, the local config, a
+  `.belay/config.toml`, or a git root with packages. Never the current
+  directory, and never the target home or a parent of it.
 - A link into a repo in the run is ours only when its destination is deployable
   or dangling. Resolve repo and destination aliases without following the target
   symlink itself. External sources are owned only at exact configured targets.

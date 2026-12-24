@@ -109,6 +109,8 @@ shared = ["ssh"]
 
 `repo = "~/path"` is the older single-repo key: it resolves the repo root when `-C` is absent and no `.belay/config.toml` is found walking up. Missing config files are fine; unknown keys are errors that name the file.
 
+Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config.toml` walking up, else the `repo` key, else the git root if it holds at least one package. With none of these, belay stops with exit code `2`; it never treats the current directory as a repo. The target home, and any directory above it, is never accepted as a repo.
+
 ## Multiple repos
 
 `repos` (or repeated `-C`) runs several dotfiles repos in one combined plan. They are folded together as a single layout, so two repos can both contribute to `~/.config/nvim`: the directory becomes real and each repo's files are linked inside it. The same overlap rules apply across repos: an optional group in one repo can share a file or link target with a default owner or optional group in another, but a deploy cannot select both owners.
@@ -222,7 +224,7 @@ belay completion (zsh|bash|fish)
 
   -C, --dir DIR            repo root to run (repeatable; default: the repos in
                            the local config, else the .belay/config.toml or git
-                           root found by walking up)
+                           root with packages found by walking up)
       --home DIR           target home (default: $HOME)
   -w, --with GROUP         deploy an optional group (repeatable; all = every
                            group)
