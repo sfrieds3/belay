@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,7 +77,8 @@ type layout struct {
 	dirs      map[owner]string // package directory by owner
 	templates []templateEntry  // selected .tmpl files and the links they feed
 	// overlaps holds every candidate for a contested leaf target. The first
-	// candidate is the fallback placement; the selection picks one to deploy.
+	// candidate is the fallback placement. A local override comes first and
+	// masks every repo candidate; otherwise the selection picks one to deploy.
 	overlaps map[string][]linkEntry
 	data     render.Context // template data for this run
 	report   func(error)    // doctor continues after reporting recoverable errors
@@ -394,16 +396,20 @@ func (l *layout) addOverlap(target string, prev *node, e linkEntry) error {
 	if l.overlaps == nil {
 		l.overlaps = map[string][]linkEntry{}
 	}
-	l.overlaps[target] = append(cands, e)
+	if e.pkg == localLinksOwner {
+		l.overlaps[target] = slices.Insert(cands, 0, e)
+	} else {
+		l.overlaps[target] = append(cands, e)
+	}
 	return nil
 }
 
 // canOverlap allows a claim by an optional group to overlap a default owner
-// or a different optional group, including across repos. Machine-wide links
-// are not repo owners and never overlap.
+// or a different optional group, including across repos. Local links can
+// override repo config links, but not package files or other local entries.
 func (l *layout) canOverlap(a, b owner) bool {
 	if a == localLinksOwner || b == localLinksOwner {
-		return false
+		return a != b && a.isConfig() && b.isConfig()
 	}
 	ga, gb := l.ownerGroup(a), l.ownerGroup(b)
 	return (ga != "" || gb != "") && (a.repo != b.repo || ga != gb)
@@ -622,7 +628,7 @@ func (l *layout) addConfigLinks(o owner, links map[string]string) error {
 		source := expandConfigPath(links[target], l.home)
 		if !filepath.IsAbs(source) {
 			if o == localLinksOwner {
-				err := fmt.Errorf("local [links] target %q: source %q must be absolute or ~/...; use [projects] for repo-relative sources", target, links[target])
+				err := fmt.Errorf("local [links] target %q: source %q must be absolute or ~/...; spell out the source path in the local config", target, links[target])
 				if l.stop(err) {
 					return err
 				}
@@ -940,16 +946,19 @@ func (l *layout) place() {
 }
 
 // plannedFor returns the placements for a selection: the full layout with each
-// contested target given to its selected claimant. Two selected claimants are
-// a duplicate target unless lenient, which keeps the first.
+// contested target given to its selected claimant. Local overrides mask repo
+// candidates even on named runs, which do not deploy local links. Otherwise
+// two selected claimants are a duplicate target unless lenient.
 func (l *layout) plannedFor(selected map[owner]bool, lenient bool) (map[string]linkEntry, error) {
 	if len(l.overlaps) == 0 {
 		return l.links, nil
 	}
 	planned := maps.Clone(l.links)
 	targets := make([]string, 0, len(l.overlaps))
-	for target := range l.overlaps {
-		targets = append(targets, target)
+	for target, cands := range l.overlaps {
+		if cands[0].pkg != localLinksOwner {
+			targets = append(targets, target)
+		}
 	}
 	sort.Strings(targets)
 	for _, target := range targets {

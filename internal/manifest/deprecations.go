@@ -37,6 +37,9 @@ func deprecations(md toml.MetaData, local bool) []string {
 		case isHostnameCondition(key):
 			add(`when.hostname is deprecated; list the group in [profiles.NAME] using with = ["GROUP"] in .belay/config.toml and set profile = "NAME" in the local config`)
 		}
+		if local {
+			addLinkDeprecation(key, add)
+		}
 	}
 	return notes
 }
@@ -46,4 +49,15 @@ func isHostnameCondition(key toml.Key) bool {
 		key = key[2:]
 	}
 	return len(key) == 4 && key[0] == "optional" && key[2] == "when" && key[3] == "hostname"
+}
+
+func addLinkDeprecation(key toml.Key, add func(string)) {
+	switch {
+	case len(key) == 3 && key[0] == "projects" && key[2] == "links":
+		add(`local [projects."PATH".links] is deprecated; use top-level [links] in the local config with absolute or ~/... sources`)
+	case len(key) == 5 && key[0] == "projects" && key[2] == "optional" && key[4] == "links":
+		add(`local [projects."PATH".optional.NAME.links] is deprecated; use top-level [links] in the local config for machine-only links, or [optional.NAME.links] in .belay/config.toml for links that come with the group`)
+	case len(key) == 3 && key[0] == "optional" && key[2] == "links":
+		add(`local [optional.NAME.links] is deprecated; use top-level [links] in the local config for machine-only links, or [optional.NAME.links] in .belay/config.toml for links that come with the group`)
+	}
 }

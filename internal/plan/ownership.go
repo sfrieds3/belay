@@ -3,6 +3,7 @@ package plan
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -28,7 +29,13 @@ func (l *layout) indexOwnership() {
 		l.ownership.addSource(l.ownership.entries, filepath.Join(pkg.Dir, generatedDir), o)
 	}
 	for _, cl := range l.config {
-		l.ownership.explicit[cl.target] = append(l.ownership.explicit[cl.target], cl)
+		candidates := l.ownership.explicit[cl.target]
+		if cl.owner == localLinksOwner {
+			// Attribute matching destinations to the local override first.
+			l.ownership.explicit[cl.target] = slices.Insert(candidates, 0, cl)
+		} else {
+			l.ownership.explicit[cl.target] = append(candidates, cl)
+		}
 		l.ownership.addSource(l.ownership.configured, cl.source, cl.owner)
 		l.ownership.addSource(l.ownership.configured, canonical(cl.source), cl.owner)
 	}

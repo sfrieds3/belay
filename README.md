@@ -70,15 +70,8 @@ Many programs write their own files, credentials included, into the fixed parent
 shared = ["ssh", "~/.config/demo"]
 skip = ["*.swp"]        # extra junk patterns
 
-[links]                # explicit placements, target -> source
-"~/.tool.conf" = "extras/tool.conf"
-"/etc/demo.conf" = "/srv/demo.conf"
-
 [optional.work]        # a group of packages
 dir = "personal"       # repo-relative, default the group name
-
-[optional.work.links]  # deployed with the group
-"~/.work.conf" = "work.conf"
 
 [optional.nvim]        # make the existing top-level nvim/ package optional
 when = { os = "darwin" }
@@ -88,28 +81,35 @@ To make an existing top-level package optional, name it in `[optional.NAME]` and
 
 Use `when = { os = "darwin" }` for an optional group that should deploy automatically on that OS (`darwin`, `linux`, etc.). An explicit selection can still deploy the group on another OS. A plain run prunes managed links from groups that no longer match or are no longer in the machine's profile.
 
-Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. A repo's top-level `[links]` deploy with the default selection, but not when you name packages or groups explicitly; a group's `links` deploy whenever that group is selected, including automatically. A package or link in an optional group may claim the same file or link target as a default package, a repo's top-level `[links]`, or a different optional group. If only one owner is selected, its version deploys. If both are selected (for example, `-w GROUP` adds the group alongside the defaults), belay reports a duplicate-target error naming both. Two default owners or two owners in the same optional group cannot share a target.
-
-A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). An existing symlink at the target that points elsewhere is relinked only if it is managed by belay; a foreign symlink is a conflict. A real file or directory is a conflict too, unless `--adopt` or `--backup` applies; `--backup` also moves a foreign symlink aside. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config stops managing it. A configured optional link can be pruned when its group is no longer selected, while its target and source are still known.
-
 Unknown keys are errors. A `shared` entry must match a package or planned target directory, except that `-C` ignores unmatched top-level `shared` entries from the local config. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
 
-A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection), and group `links` merge per target with the local source winning. With multiple repos, local `[optional.NAME.links]` must be scoped under `[projects."PATH".optional.NAME.links]`. The local config also holds the machine-wide settings:
+A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection). For example:
 
 ```toml
 repos = ["~/dotfiles", "~/code/work-dotfiles"]  # repos to run by default
 
-[links]                 # machine-wide; planned once, regardless of repos
-"~/.local/bin/demo" = "~/code/demo/bin/demo"
-
 [projects."~/dotfiles"] # overrides scoped to one repo, merged last
 shared = ["ssh"]
-
-[projects."~/dotfiles".links]
-"~/.config/demo.conf" = "extras/demo.conf"
 ```
 
 Missing config files are fine; unknown keys are errors that name the file.
+
+### Explicit links
+
+You probably don't need this; use a package. If you need an explicit link, the left side is where the link goes, and the right side is what it points to:
+
+```toml
+[links]
+"~/.local/bin/demo" = "~/code/demo/bin/demo"
+```
+
+**Every machine:** put it in the repo's `[links]` (`.belay/config.toml`). **Only this machine:** put it in the local config's `[links]`. If both name the same target, the local link wins, even over a group link. A local link and a package file at the same target are still an error. In a repo, `[optional.NAME.links]` is for links that come with that group.
+
+- Targets use `~/...` or absolute paths. Local sources also use `~/...` or absolute paths; repo sources can be repo-relative as well. Config links keep their target's parents real for folding, even if the group isn't selected.
+- Repo `[links]` deploy with the repo's defaults, and group links with their group. Local `[links]` deploy once across the run, when there are no positional package or group names. Naming a group neither installs the local override nor falls back to the group's link at that target. `unlink GROUP` leaves an installed local link alone.
+- Without a local override, an optional group's file or link may share a leaf target with a default owner or another group, even across repos. Selecting both is an error naming both owners. Two default owners or two owners in the same group cannot share a target.
+- A missing source is reported as `? TARGET (source missing: SOURCE)` and changes nothing, even if the repo's source exists. A plain run can prune an unselected group's installed link while its target and source are still known. Removing an override that points outside the repos can leave an installed link belay no longer recognizes. If it blocks deployment, check its destination and move the symlink aside or use `--backup` to preserve it.
+- Older local `[projects."PATH".links]`, `[projects."PATH".optional.NAME.links]`, and `[optional.NAME.links]` still work and warn. Move machine-only links to local `[links]` (spell out repo-relative sources as absolute or `~/...` paths); put links that should follow a group in that group's repo config.
 
 ### Choose what a machine deploys
 
@@ -140,15 +140,11 @@ Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config
 
 ## Multiple repos
 
-`repos` (or repeated `-C`) runs several dotfiles repos in one combined plan. They are folded together as a single layout, so two repos can both contribute to `~/.config/nvim`: the directory becomes real and each repo's files are linked inside it. The same overlap rules apply across repos: an optional group in one repo can share a file or link target with a default owner or optional group in another, but a deploy cannot select both owners.
+`repos` (or repeated `-C`) runs several dotfiles repos in one combined plan. They are folded together as a single layout, so two repos can both contribute to `~/.config/nvim`: the directory becomes real and each repo's files are linked inside it. The same overlap rules apply across repos: an optional group in one repo can share a file or link target with a default owner or optional group in another, but selecting both repo owners is an error unless a local `[links]` entry overrides both repo links.
 
 A link into a repo is belay's when it points to a deployable package entry, generated output, or a configured source (including their descendants), or when its destination in the repo has disappeared. Repo aliases count as the same repo. A link to the repo itself or its docs is foreign unless configured. External sources are managed only at their exact configured targets. A run never prunes links owned by a repo outside the run.
 
 Folding covers exactly the repos in the run. Switching repo sets (for example, using `-C` to run just one of them) can therefore turn a previously folded directory into a real-directory conflict: `~/.config/nvim` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
-
-Top-level local `[links]` belong to the machine, not a repo. They are planned once across the selected repo set and deploy when no positional package or group names are given. Their sources must be absolute or `~/...` (relative to the deployment home); move any old repo-relative entries to `[projects."PATH".links]`. An existing foreign symlink pointing elsewhere or a real file or directory at a machine-wide target is a conflict, not a takeover. A machine-wide link and a repo or project link cannot claim the same target.
-
-Use `[projects."PATH".links]` for links that should only apply with a specific repo or to override a link declared by that repo without touching its committed config.
 
 ## Adding one file
 

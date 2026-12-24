@@ -52,8 +52,8 @@ when = { os = %q }
 when = { os = "other" }
 `, runtime.GOOS))
 	args := []string{"status", "-C", repo, "--home", home}
-	checkStatus(t, 1, args, []string{"create: + ~/.config/mine\n"}, []string{"~/.config/mine2"})
-	checkStatus(t, 1, append(args, "nvim"), []string{"create: + ~/.config/nvim\n"}, []string{"~/.config/mine"})
+	checkStatus(t, 1, args, []string{"create: + ~/.config/mine -> "}, []string{"~/.config/mine2"})
+	checkStatus(t, 1, append(args, "nvim"), []string{"create: + ~/.config/nvim -> "}, []string{"~/.config/mine"})
 }
 
 func TestStatusPackageNameEscape(t *testing.T) {

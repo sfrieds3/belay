@@ -316,7 +316,7 @@ with = ["work"]
 				"~/.config/git":    tt.git,
 				"~/.editor.conf":   tt.nvim,
 			} {
-				if got := strings.Contains(out, "+ "+target+"\n"); got != want {
+				if got := strings.Contains(out, "+ "+target+" -> "); got != want {
 					t.Errorf("planned create for %s = %t, want %t; output: %q", target, got, want, out)
 				}
 			}
@@ -362,7 +362,7 @@ packages = ["nvim"]
 				"~/.default.conf": false,
 				"~/.config/mine":  tt.personal,
 			} {
-				if got := strings.Contains(out, "+ "+target+"\n"); got != want {
+				if got := strings.Contains(out, "+ "+target+" -> "); got != want {
 					t.Errorf("planned create for %s = %t, want %t; output: %q", target, got, want, out)
 				}
 			}
@@ -387,7 +387,7 @@ dir = "local-personal"
 
 	// shared concatenates and the local group dir wins.
 	code, out, _ := exec(t, "-C", repo, "--home", home, "-n", "-w", "personal")
-	if code != 1 || !strings.Contains(out, "+ ~/.config/mine3") || strings.Contains(out, "+ ~/.config/mine\n") {
+	if code != 1 || !strings.Contains(out, "+ ~/.config/mine3") || strings.Contains(out, "+ ~/.config/mine -> ") {
 		t.Fatalf("local merge = %d %q", code, out)
 	}
 	if !strings.Contains(out, "+ ~/.config/git/config") {

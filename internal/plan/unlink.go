@@ -73,11 +73,14 @@ func (s *unlinkScan) scan() error {
 			}
 		}
 	}
+	seen := map[string]bool{}
 	for _, cl := range s.l.config {
-		if dirs[filepath.Dir(cl.target)] || !s.selected[cl.owner] || cl.target == s.home {
+		target := cl.target
+		if seen[target] || dirs[filepath.Dir(target)] || !s.selected[cl.owner] || target == s.home {
 			continue
 		}
-		if err := s.observeExplicit(cl.target); err != nil {
+		seen[target] = true
+		if err := s.observeExplicit(target); err != nil {
 			return err
 		}
 	}

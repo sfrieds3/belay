@@ -2,8 +2,10 @@ package plan
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"syscall"
 
@@ -149,11 +151,11 @@ func (s *linkInventory) scanDir(dir string, entries []os.DirEntry) error {
 }
 
 func (s *linkInventory) scanExplicitTargets() error {
-	for _, cl := range s.l.config {
-		if pathWithin(cl.target, s.l.home) && cl.target != s.l.home {
+	for _, target := range slices.Sorted(maps.Keys(s.l.ownership.explicit)) {
+		if pathWithin(target, s.l.home) && target != s.l.home {
 			continue // covered by the directory scan
 		}
-		if err := s.scanExplicitTarget(cl.target); s.l.stop(err) {
+		if err := s.scanExplicitTarget(target); s.l.stop(err) {
 			return err
 		}
 	}
