@@ -59,8 +59,7 @@ func (p *planner) pruneLink(path string, failed map[string]bool) *Action {
 	if err != nil {
 		return nil
 	}
-	o, ok := p.l.ownership.linkOwner(path, dest)
-	if !ok || !p.mayPrune(o) || holdPrune(dest, failed) {
+	if !p.l.ownership.owns(path, dest) || holdPrune(dest, failed) {
 		return nil
 	}
 	return &Action{Type: Prune, Target: path, Previous: dest, Home: p.home, Detail: "not in the current selection"}

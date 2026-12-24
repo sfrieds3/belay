@@ -22,7 +22,6 @@ func Unlink(opts Options) (*Plan, error) {
 	opts.Repos = append([]RepoSpec(nil), opts.Repos...)
 	for i := range opts.Repos {
 		opts.Repos[i].With = nil
-		opts.Repos[i].Packages = nil
 	}
 	p, err := newPlanner(opts, true)
 	if err != nil {
@@ -40,7 +39,7 @@ func Unlink(opts Options) (*Plan, error) {
 	if err := s.emptyDirs(); err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: s.actions, Packages: p.l.pkgs, ownership: p.l.ownership}, nil
+	return &Plan{Actions: s.actions, Packages: p.l.pkgs, Selected: p.selectedPackages(), ownership: p.l.ownership}, nil
 }
 
 type unlinkScan struct {

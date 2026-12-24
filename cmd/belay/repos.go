@@ -16,10 +16,9 @@ import (
 
 // repoRun is one resolved repo with its merged config and selection.
 type repoRun struct {
-	Root     string
-	Config   *manifest.Config
-	With     []string
-	Packages []string
+	Root   string
+	Config *manifest.Config
+	With   []string
 }
 
 // Config paths (~ in repos/projects) always mean the user's home, never the
@@ -37,7 +36,7 @@ func configHome() string {
 func repoSpecs(runs []repoRun) []plan.RepoSpec {
 	specs := make([]plan.RepoSpec, len(runs))
 	for i, r := range runs {
-		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With, Packages: r.Packages}
+		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config, With: r.With}
 	}
 	return specs
 }
@@ -57,20 +56,18 @@ func targetHome(flagValue string) string {
 	return flagValue
 }
 
-// repoRoots resolves the repos to run: explicit -C flags, else the active
-// profile's repos, else the local config's repos, else one repo found by
-// resolve. No repo may be target, the home being deployed into, or hold it.
-func repoRoots(dirs []string, local *manifest.Config, profile, home, target string, report func(error)) ([]string, error) {
+// repoRoots resolves the repos to run: explicit -C flags, else the local
+// config's repos, else one repo found by resolve. No repo may be target, the
+// home being deployed into, or hold it.
+func repoRoots(dirs []string, local *manifest.Config, home, target string, report func(error)) ([]string, error) {
 	var raw []string
 	switch {
 	case len(dirs) > 0:
 		raw = dirs
-	case profile != "" && local != nil && len(local.Profiles[profile].Repos) > 0:
-		raw = local.Profiles[profile].Repos
 	case local != nil && len(local.Repos) > 0:
 		raw = local.Repos
 	default:
-		repo, err := resolve(local)
+		repo, err := resolve()
 		if err != nil {
 			return nil, err
 		}
@@ -103,12 +100,12 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home, target stri
 // foldingRepos returns the machine's repos that a -C run leaves out, so they
 // still shape the layout. One that cannot be loaded is skipped: the run does
 // not deploy it.
-func foldingRepos(dirs, roots []string, local *manifest.Config, profile, home, target string) []plan.RepoSpec {
-	if len(dirs) == 0 || local == nil || len(local.Repos) == 0 && len(local.Profiles[profile].Repos) == 0 {
+func foldingRepos(dirs, roots []string, local *manifest.Config, home, target string) []plan.RepoSpec {
+	if len(dirs) == 0 || local == nil || len(local.Repos) == 0 {
 		return nil
 	}
 	ignore := func(error) {}
-	all, err := repoRoots(nil, local, profile, home, target, ignore)
+	all, err := repoRoots(nil, local, home, target, ignore)
 	if err != nil {
 		return nil
 	}
@@ -122,7 +119,7 @@ func foldingRepos(dirs, roots []string, local *manifest.Config, profile, home, t
 			others = append(others, root)
 		}
 	}
-	runs, err := repoRuns(others, local, profile, repoRunOptions{home: home, warn: func(*manifest.Config) {}, report: ignore})
+	runs, err := repoRuns(others, local, "", repoRunOptions{home: home, warn: func(*manifest.Config) {}, report: ignore})
 	if err != nil {
 		return nil
 	}
@@ -195,7 +192,9 @@ type repoRunOptions struct {
 }
 
 // repoRuns loads each repo's config, merges the local config (globally and
-// per-repo), and applies the active profile's selection.
+// per-repo), and applies the active profile's selection. With a report, it
+// visits every repo, but returns ErrRemoved rather than runs that would ignore
+// a removed setting.
 func repoRuns(roots []string, local *manifest.Config, profile string, opts repoRunOptions) ([]repoRun, error) {
 	repoLocal := local
 	if local != nil {
@@ -207,6 +206,7 @@ func repoRuns(roots []string, local *manifest.Config, profile string, opts repoR
 		repoLocal = &cfg
 	}
 	runs := make([]repoRun, 0, len(roots))
+	var removed error
 	for _, root := range roots {
 		cfg, err := manifest.Load(filepath.Join(root, manifest.RepoConfigRel))
 		if err != nil {
@@ -214,6 +214,10 @@ func repoRuns(roots []string, local *manifest.Config, profile string, opts repoR
 				return nil, err
 			}
 			opts.report(err)
+			if errors.Is(err, manifest.ErrRemoved) {
+				removed = manifest.ErrRemoved
+				continue
+			}
 			cfg = manifest.Default()
 		}
 		opts.warn(cfg)
@@ -221,24 +225,12 @@ func repoRuns(roots []string, local *manifest.Config, profile string, opts repoR
 		if local != nil {
 			cfg.Merge(local.ProjectFor(root, opts.home))
 		}
-		prof := repoProfile(cfg, local, profile)
-		runs = append(runs, repoRun{Root: root, Config: cfg, With: prof.With, Packages: prof.Packages})
+		runs = append(runs, repoRun{Root: root, Config: cfg, With: cfg.Profiles[profile].With})
+	}
+	if removed != nil {
+		return nil, removed
 	}
 	return runs, nil
-}
-
-func repoProfile(cfg, local *manifest.Config, name string) manifest.Profile {
-	if name == "" {
-		return manifest.Profile{}
-	}
-	prof := cfg.Profiles[name]
-	if local != nil {
-		if lp, ok := local.Profiles[name]; ok {
-			prof.With = append(append([]string{}, lp.With...), prof.With...)
-			prof.Packages = append(append([]string{}, lp.Packages...), prof.Packages...)
-		}
-	}
-	return prof
 }
 
 type profileChoice struct {
@@ -252,14 +244,11 @@ func chooseProfile(flagValue, localPath string, local *manifest.Config) profileC
 	return profileChoice{name: flagValue}
 }
 
-func (p profileChoice) validate(local *manifest.Config, runs []repoRun, explicitRepos bool) error {
+func (p profileChoice) validate(runs []repoRun, explicitRepos bool) error {
 	if p.name == "" || p.localPath != "" && explicitRepos {
 		return nil // A machine's default profile need not exist in a different repo set.
 	}
 	profiles := map[string]manifest.Profile{}
-	if local != nil {
-		maps.Copy(profiles, local.Profiles)
-	}
 	for _, r := range runs {
 		maps.Copy(profiles, r.Config.Profiles)
 	}

@@ -73,6 +73,10 @@ type Action struct {
 	// Files is a Render action's desired directory content, keyed by path
 	// relative to Target. It is never serialized.
 	Files map[string]RenderFile
+	// Package is the package whose deployment this action changes, if any.
+	Package string
+	// Repo indexes Package within the run's repo list.
+	Repo int
 }
 
 // Changed reports whether applying the action modifies the filesystem.
@@ -108,7 +112,6 @@ type Options struct {
 	// explicit repo runs. They are already merged into each repo's config.
 	LocalInclude map[string][]string
 	// With and Packages are command-line selections applied to every repo.
-	// Packages overrides any per-repo profile packages.
 	With     []string
 	Packages []string
 	// NoPrune keeps stale links in place.
@@ -138,6 +141,8 @@ type Plan struct {
 	// Track lists generated directories that are up to date but lack digest
 	// records. Applying them changes no content, so they are not Actions.
 	Track []Action
+	// Selected is the package set this plan deploys, sorted by repo and name.
+	Selected []Package
 }
 
 // HasConflicts reports whether any action is a conflict.
@@ -197,7 +202,7 @@ func Build(opts Options) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{Actions: actions, Packages: p.l.pkgs, ownership: p.l.ownership, selection: p.selectionPolicy, Track: p.track}, nil
+	return &Plan{Actions: actions, Packages: p.l.pkgs, Selected: p.selectedPackages(), ownership: p.l.ownership, selection: p.selectionPolicy, Track: p.track}, nil
 }
 
 func deployment(opts Options) (*planner, []Action, error) {
@@ -261,16 +266,10 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) 
 	if err != nil {
 		return nil, err
 	}
-	narrow := map[int]bool{}
-	for i, repo := range opts.Repos {
-		if len(repo.Packages) > 0 {
-			narrow[i] = true
-		}
-	}
 	return &planner{
 		l:               l,
 		home:            l.home,
-		selectionPolicy: selectionPolicy{selected: selected, additive: !opts.Converge, narrow: narrow},
+		selectionPolicy: selectionPolicy{selected: selected, additive: !opts.Converge},
 		planned:         planned,
 		migrating:       map[string]bool{},
 		blocked:         map[string]bool{},
@@ -302,6 +301,23 @@ type planner struct {
 	track     []Action
 }
 
+// selectedPackages returns the packages the current selection deploys.
+func (p *planner) selectedPackages() []Package {
+	out := make([]Package, 0, len(p.selected))
+	for _, pkg := range p.l.pkgs {
+		if p.selected[owner{repo: pkg.Repo, name: pkg.Name}] {
+			out = append(out, pkg)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Repo != out[j].Repo {
+			return out[i].Repo < out[j].Repo
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
 func (p *planner) actions() ([]Action, error) {
 	renderActions, err := p.renderActions()
 	if err != nil {
@@ -320,7 +336,7 @@ func (p *planner) actions() ([]Action, error) {
 		}
 	}
 	actions := append(renderActions, deferFailedPlacements(plans, failed)...)
-	if !p.noPrune && !p.additive {
+	if p.mayPrune() {
 		pruned, err := p.prune(failed)
 		if err != nil {
 			return nil, err
@@ -458,6 +474,17 @@ func (p *planner) migrationAction(target, dest string) Action {
 }
 
 func (p *planner) linkAction(link linkEntry) (*Action, error) {
+	a, err := p.linkActionFor(link)
+	if err != nil || a == nil {
+		return a, err
+	}
+	if !link.config {
+		a.Package, a.Repo = link.pkg.name, link.pkg.repo
+	}
+	return a, nil
+}
+
+func (p *planner) linkActionFor(link linkEntry) (*Action, error) {
 	if link.config {
 		return p.configLinkAction(link)
 	}
@@ -607,7 +634,7 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 	return p.backupConflict(link, info, "target exists and is not a symlink")
 }
 
-// A narrowing can repair selected links, but cannot take over a link known
+// An additive run can repair selected links, but cannot take over a link known
 // to belong to a different, unselected package or group.
 func (p *planner) linkChange(link linkEntry, info fs.FileInfo, dest string) (*Action, error) {
 	target, source := link.target, link.source
@@ -634,7 +661,7 @@ func (p *planner) overridesConfigLink(link linkEntry, dest string) bool {
 	return ok && old.config && old.pkg != localLinksOwner
 }
 
-func (p *planner) mayPrune(o owner) bool { return !p.noPrune && !p.additive && !p.narrow[o.repo] }
+func (p *planner) mayPrune() bool { return !p.noPrune && !p.additive }
 
 func (p *planner) replaceAction(target, source string, links map[string]string) *Action {
 	a := &Action{Type: Replace, Target: target, Source: source, Home: p.home, ReplaceLinks: links, Detail: "directory -> link"}
@@ -688,7 +715,7 @@ func (p *planner) canFoldLink(path, dest string) bool {
 	if link, ok := p.planned[path]; ok {
 		return sameDestination(dest, link.source)
 	}
-	return p.l.nodes[path] == nil && p.mayPrune(o)
+	return p.l.nodes[path] == nil && p.mayPrune()
 }
 
 // pathWithin reports whether path is root or below it, lexically.

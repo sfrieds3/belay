@@ -105,6 +105,7 @@ Put it in the repo's config for every machine, or in the local config for only t
 - [Explicit links](docs/links.md): links to files outside a package
 - [Existing files](docs/existing-files.md): add, adopt, back up and unlink
 - [Templates](docs/templates.md): files with per-machine values
+- [Hooks](docs/hooks.md): run a command after a package deploys
 - [Multiple repos](docs/multiple-repos.md): for example, personal and work
 - [Reference](docs/reference.md): config keys, output, exit codes, JSON, completion and exact rules
 

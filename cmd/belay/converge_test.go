@@ -10,12 +10,12 @@ import (
 	"github.com/sfrieds3/belay/internal/manifest"
 )
 
-func TestConvergenceScopesNarrowingAndNoPrune(t *testing.T) {
+func TestConvergenceAcrossReposAndNoPrune(t *testing.T) {
 	repoA, repoB, home := setupTwo(t)
 	localConfig(t, fmt.Sprintf("repos = [%q,%q]\n", repoA, repoB))
-	config := "[optional.extra]\n"
-	write(t, filepath.Join(repoA, ".belay/config.toml"), config+"[profiles.narrow]\npackages = ['pa']\n")
-	write(t, filepath.Join(repoB, ".belay/config.toml"), config)
+	for _, repo := range []string{repoA, repoB} {
+		write(t, filepath.Join(repo, ".belay/config.toml"), "[optional.extra]\n[profiles.base]\n")
+	}
 	write(t, filepath.Join(repoA, "extra/demo/dot-old-a"), "a")
 	write(t, filepath.Join(repoB, "extra/demo/dot-old-b"), "b")
 	args := []string{"--home", home}
@@ -27,17 +27,13 @@ func TestConvergenceScopesNarrowingAndNoPrune(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", flags, code, out, err)
 		}
 	}
-	if code, out, err := exec(t, append(args, "-n", "-p", "narrow")...); code != 1 || !strings.Contains(out, "- ~/.old-b (not in the current selection)") || strings.Contains(out, "- ~/.old-a") {
-		t.Fatalf("preview = %d %s %s", code, out, err)
-	}
-	if code, _, err := exec(t, append(args, "-p", "narrow")...); code != 0 {
+	if code, _, err := exec(t, append(args, "-p", "base")...); code != 0 {
 		t.Fatalf("apply = %d: %s", code, err)
 	}
-	if _, err := os.Readlink(filepath.Join(home, ".old-a")); err != nil {
-		t.Fatalf("narrowed repo's link removed: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(home, ".old-b")); !os.IsNotExist(err) {
-		t.Fatalf("other repo didn't converge: %v", err)
+	for _, old := range []string{".old-a", ".old-b"} {
+		if _, err := os.Lstat(filepath.Join(home, old)); !os.IsNotExist(err) {
+			t.Fatalf("%s didn't converge: %v", old, err)
+		}
 	}
 }
 
@@ -107,10 +103,10 @@ func TestInvalidDeploymentDoesNotRemoveLinks(t *testing.T) {
 		flags      []string
 	}{
 		{name: "unknown positional name", want: "unknown package or optional group", flags: []string{"missing"}},
-		{name: "unknown selected profile package", want: "unknown package or optional group", flags: []string{"-p", "invalid"}},
+		{name: "unknown selected profile group", want: "unknown optional group", flags: []string{"-p", "invalid"}},
 		{name: "layout plan error", want: "duplicate target"},
 	}
-	write(t, cfg, "[optional.extra]\n[profiles.invalid]\npackages = ['missing']\n")
+	write(t, cfg, "[optional.extra]\n[profiles.invalid]\nwith = ['missing']\n")
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "layout plan error" {

@@ -56,8 +56,11 @@ func TestDocs(t *testing.T) {
 			if m[1] != "toml" || strings.HasPrefix(m[2], "email =") {
 				continue // the exception is a template variable file
 			}
-			if _, err := manifest.ParseLocal(m[2]); err != nil {
-				t.Errorf("%s: example does not parse: %v\n%s", page, err, m[2])
+			// An example is for the repo config, the local one, or both.
+			_, repoErr := manifest.Parse(m[2])
+			_, localErr := manifest.ParseLocal(m[2])
+			if repoErr != nil && localErr != nil {
+				t.Errorf("%s: example does not parse:\nrepo: %v\nlocal: %v\n%s", page, repoErr, localErr, m[2])
 			}
 		}
 	}

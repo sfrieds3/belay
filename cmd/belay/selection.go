@@ -9,9 +9,6 @@ func inheritedProfileDefined(local *manifest.Config, runs []repoRun) bool {
 	if local == nil || local.Profile == "" {
 		return true
 	}
-	if _, ok := local.Profiles[local.Profile]; ok {
-		return true
-	}
 	for _, r := range runs {
 		if _, ok := r.Config.Profiles[local.Profile]; ok {
 			return true

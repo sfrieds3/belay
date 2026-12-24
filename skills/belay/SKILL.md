@@ -84,7 +84,7 @@ Then `belay` runs both as one folded plan, so both may contribute to
 with = ["desk"]
 ```
 
-Pick it on the machine: put `profile = "work"` at the top level of the local config (`~/.config/belay/config.toml`, or `$XDG_CONFIG_HOME/belay/config.toml` if set), or run `belay init -p work REPO`. Plain `belay` then deploys the defaults plus `desk` and removes managed links outside that selection; preview with `belay -n`, keep them with `--no-prune`, or override the choice for one run with `-p NAME`. Naming packages or groups or passing `--with` only adds or repairs links. With multiple repos, each repo defines what the profile adds there. `-C` can run a repo that doesn't define the local choice; an unknown `-p` still fails. For older settings, see [deprecated settings](https://github.com/sfrieds3/belay/blob/main/docs/reference.md#deprecated-settings).
+Pick it on the machine: put `profile = "work"` at the top level of the local config (`~/.config/belay/config.toml`, or `$XDG_CONFIG_HOME/belay/config.toml` if set), or run `belay init -p work REPO`. Plain `belay` then deploys the defaults plus `desk` and removes managed links outside that selection; preview with `belay -n`, keep them with `--no-prune`, or override the choice for one run with `-p NAME`. Naming packages or groups or passing `--with` only adds or repairs links. With multiple repos, each repo defines what the profile adds there. `-C` can run a repo that doesn't define the local choice; an unknown `-p` still fails.
 
 **Per-machine file content (templates):** name a file `*.tmpl` and belay
 renders it with Go `text/template` into `<package>/.belay/generated/`, linking
@@ -97,6 +97,8 @@ later repos win over earlier ones). `skip = ["*.tmpl"]` opts a repo out.
 overwritten: move the change into the template, or delete the generated file
 to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
 won't render over files git tracks.
+
+**Run a command after deploying:** `[hooks.PACKAGE]` with `post = [...]` (only when belay changed something for the package) or `always = [...]` (every run that selects it). Commands run through `sh -c` in the repo root; previews never run them.
 
 **Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` for a group that should deploy automatically on macOS. Naming packages or groups deploys only those, without the profile's groups; `--with GROUP` adds a group. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 

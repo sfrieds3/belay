@@ -33,4 +33,4 @@ To change how one repo behaves on this machine, scope the settings to its path:
 shared = ["ssh"]
 ```
 
-This accepts `shared`, `skip`, `include` and `optional`. Put links in the local config's top-level [`[links]`](links.md) instead.
+This accepts `shared`, `skip`, `include`, `hooks` and `optional`. Put links in the local config's top-level [`[links]`](links.md) instead.

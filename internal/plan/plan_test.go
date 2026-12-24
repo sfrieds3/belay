@@ -85,8 +85,8 @@ func build(t *testing.T, repo, home, text string, opts ...func(*buildOpts)) *pla
 	for _, f := range opts {
 		f(&o)
 	}
-	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With, Packages: o.Packages}
-	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, Converge: len(o.Packages) == 0, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
+	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With}
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, Packages: o.Packages, Converge: len(o.Packages) == 0, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
@@ -731,7 +731,7 @@ func TestUnknownPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = buildPlan(repo, home, cfg, func(s *plan.RepoSpec) { s.Packages = []string{"nope"} })
+	_, err = plan.Build(plan.Options{Repos: []plan.RepoSpec{{Root: repo, Config: cfg}}, Home: home, Packages: []string{"nope"}})
 	if err == nil {
 		t.Fatal("expected an error for an unknown package")
 	}
@@ -1037,8 +1037,8 @@ func buildMerged(t *testing.T, repo, home, repoText, localText string, opts ...f
 	for _, f := range opts {
 		f(&o)
 	}
-	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With, Packages: o.Packages}
-	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, Converge: len(o.Packages) == 0, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
+	spec := plan.RepoSpec{Root: repo, Config: cfg, With: o.With}
+	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{spec}, Home: home, Packages: o.Packages, Converge: len(o.Packages) == 0, NoPrune: o.NoPrune, Adopt: o.Adopt, Vars: o.Vars})
 	if err != nil {
 		t.Fatalf("build plan: %v", err)
 	}
@@ -1368,14 +1368,14 @@ func TestMultiRepoSelectionIsPerRepo(t *testing.T) {
 
 	cfg, _ := manifest.Parse("[optional.work]")
 	p, err := plan.Build(plan.Options{Repos: []plan.RepoSpec{
-		{Root: repoA, Config: cfg, Packages: []string{"nvim"}, With: []string{"work"}},
+		{Root: repoA, Config: cfg, With: []string{"work"}},
 		{Root: repoB, Config: cfg},
 	}, Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Repo A selects nvim and its work group; repo B keeps only its defaults.
-	want(t, names(p, home), []string{"create ~/.demo", "create ~/.gitconfig", "create ~/.nvimrc"})
+	// Repo A adds its work group; repo B keeps only its defaults.
+	want(t, names(p, home), []string{"create ~/.demo", "create ~/.gitconfig", "create ~/.nvimrc", "create ~/.other"})
 }
 
 func adoptOpt(o *buildOpts) { o.Adopt = true }

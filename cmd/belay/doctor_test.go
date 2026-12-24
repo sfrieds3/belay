@@ -128,12 +128,13 @@ func TestDoctorIgnoresPendingChangesAndSkipsSymlinkTrees(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(repo, "external")); err != nil {
 		t.Fatal(err)
 	}
-	localConfig(t, "profile = 'base'\n[profiles.base]\npackages = ['git']\n")
+	write(t, filepath.Join(repo, ".belay/config.toml"), "[profiles.base]\n")
+	localConfig(t, "profile = 'base'\n")
 	args := []string{"doctor", "-C", repo, "--home", home}
-	if code, out, errs := exec(t, args...); code != 0 || !strings.Contains(out, "no layout problems") || !onlyDeprecations(errs, 2) {
+	if code, out, errs := exec(t, args...); code != 0 || !strings.Contains(out, "no layout problems") || errs != "" {
 		t.Fatalf("doctor = %d; stdout=%q stderr=%q", code, out, errs)
 	}
-	if code, out, errs := exec(t, append(args, "-q")...); code != 0 || out != "" || !onlyDeprecations(errs, 2) {
+	if code, out, errs := exec(t, append(args, "-q")...); code != 0 || out != "" || errs != "" {
 		t.Fatalf("quiet doctor = %d; stdout=%q stderr=%q", code, out, errs)
 	}
 	for _, path := range []string{filepath.Join(repo, "git/.belay"), filepath.Join(home, ".good"), filepath.Join(home, ".config")} {

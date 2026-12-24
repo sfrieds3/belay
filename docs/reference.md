@@ -74,9 +74,10 @@ Unknown keys are errors. Missing files are fine.
 | `shared` | yes | yes | Packages or folders to [keep real](layout.md#keep-a-folder-real). |
 | `include` | yes | yes | [Non-dot entries](layout.md#non-dot-entries) to deploy, by package. |
 | `skip` | yes | yes | File name patterns to ignore. |
+| `[hooks.NAME]` | yes | yes | [Commands](hooks.md) to run after a package deploys. |
 | `[projects."PATH"]` | | yes | Settings for [one repo](multiple-repos.md#settings-for-one-repo). |
 
-Local settings are added to the repo's. `shared`, `skip` and `include` lists are combined. For `[optional.NAME]`, a local `dir` or `when` replaces the repo's, and `when = {}` turns the condition off. `[projects]` settings are applied last.
+Local settings are added to the repo's. `shared`, `skip`, `include` and hook lists are combined. For `[optional.NAME]`, a local `dir` or `when` replaces the repo's, and `when = {}` turns the condition off. `[projects]` settings are applied last.
 
 A `shared` or `include` entry that matches nothing is an error, except for local entries on a `-C` run.
 
@@ -172,16 +173,23 @@ belay completion fish > ~/.config/fish/completions/belay.fish
 
 ## Deprecated settings
 
-These still work, with a warning:
+These local config settings still work, with a warning:
+
+| Setting | Use instead |
+| --- | --- |
+| `[projects."PATH".links]` | `[links]` in the local config, with a full or `~/...` path |
+| `[optional.NAME.links]`, also under `[projects."PATH"]` | `[links]` in the local config, or the group's links in the repo's config |
+
+## Removed settings
+
+belay stops before changing anything if a config still uses one of these, and names the file and the replacement. `belay doctor` reports them too, and skips its other layout checks.
 
 | Setting | Use instead |
 | --- | --- |
 | `when.hostname` | A [profile](selection.md#give-a-machine-a-profile) |
-| Profile `packages` | Mark the other packages `[optional.NAME]`, and list the ones you want in the profile's `with` |
+| Profile `packages` | Mark packages that aren't for every machine `[optional.NAME]`, and list the ones you want in the profile's `with` |
 | Profile `repos` | Top-level `repos` in the local config, or `-C` for one run |
 | `[profiles.NAME]` in the local config | Define it in the repo's config; keep only `profile = "NAME"` locally |
 | `repo = "PATH"` | `repos = ["PATH"]` |
-| `[projects."PATH".links]` | `[links]` in the local config, with a full or `~/...` path |
-| `[optional.NAME.links]` in the local config | `[links]` in the local config, or the group's links in the repo's config |
 
 `repos` applies everywhere, while `repo` gave way to a `.belay/config.toml` above the current directory.

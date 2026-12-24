@@ -42,28 +42,20 @@ func ValidateGroupName(name string) error {
 	return nil
 }
 
-// Condition matches a machine when at least one field is set and all set
-// fields match exactly. An absent or empty condition leaves a group manual.
+// Condition matches a machine by its OS. An absent or empty condition leaves
+// a group manual.
 type Condition struct {
-	OS       *string `toml:"os"`
-	Hostname *string `toml:"hostname"`
+	OS *string `toml:"os"`
 }
 
 // Matches reports whether the condition selects the given machine.
-func (c *Condition) Matches(goos, hostname string) bool {
-	return c != nil && (c.OS != nil || c.Hostname != nil) &&
-		(c.OS == nil || *c.OS == goos) && (c.Hostname == nil || *c.Hostname == hostname)
+func (c *Condition) Matches(goos string) bool {
+	return c != nil && c.OS != nil && *c.OS == goos
 }
 
 func (c *Condition) validate() error {
-	if c == nil {
-		return nil
-	}
-	if c.OS != nil && strings.TrimSpace(*c.OS) == "" {
+	if c != nil && c.OS != nil && strings.TrimSpace(*c.OS) == "" {
 		return fmt.Errorf("when.os must not be empty")
-	}
-	if c.Hostname != nil && strings.TrimSpace(*c.Hostname) == "" {
-		return fmt.Errorf("when.hostname must not be empty")
 	}
 	return nil
 }
@@ -76,16 +68,18 @@ func (g Group) DirFor(name string) string {
 	return g.Dir
 }
 
-// Profile is a named selection. In a repo config it selects packages and
-// groups within that repo; in the local config it may also choose the repos to
-// run.
+// Profile is a named selection a repo config defines: the defaults plus some
+// optional groups.
 type Profile struct {
-	// Repos are default repo roots for the profile (local config only).
-	Repos []string `toml:"repos"`
 	// With deploys optional groups.
 	With []string `toml:"with"`
-	// Packages restricts the run to these packages or groups.
-	Packages []string `toml:"packages"`
+}
+
+// Hook holds the commands run after a package deploys. Post runs only when
+// the package's links changed; Always runs on every apply that selects it.
+type Hook struct {
+	Post   []string `toml:"post"`
+	Always []string `toml:"always"`
 }
 
 // Config is .belay/config.toml or the local config, after merging.
@@ -104,12 +98,11 @@ type Config struct {
 	// Links are extra placements always deployed when no positional names
 	// restrict the run: target -> source.
 	Links map[string]string `toml:"links"`
-	// Profiles are named selections.
+	// Profiles are named selections (repo config only).
 	Profiles map[string]Profile `toml:"profiles"`
+	// Hooks are per-package commands run after deploying.
+	Hooks map[string]Hook `toml:"hooks"`
 
-	// Repo is a local-only repo root used when no .belay/config.toml is found
-	// by walking up from the current directory. It is superseded by Repos.
-	Repo string `toml:"repo"`
 	// Repos are the default repo roots to run (local config only).
 	Repos []string `toml:"repos"`
 	// Profile is the active profile name (local config only).
@@ -154,6 +147,9 @@ func parse(text, source string, local bool) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", source, err)
 	}
+	if err := checkRemoved(md, source, local); err != nil {
+		return nil, err
+	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		keys := make([]string, len(undecoded))
 		for i, k := range undecoded {
@@ -162,13 +158,13 @@ func parse(text, source string, local bool) (*Config, error) {
 		return nil, fmt.Errorf("%s: unknown key %s", source, strings.Join(keys, ", "))
 	}
 	if !local {
-		for _, key := range []string{"repo", "repos", "profile", "projects"} {
+		for _, key := range []string{"repos", "profile", "projects"} {
 			if md.IsDefined(key) {
 				return nil, fmt.Errorf("%s: %s is only allowed in the local config", source, key)
 			}
 		}
 	}
-	if err := c.validate(source, local); err != nil {
+	if err := c.validate(source); err != nil {
 		return nil, err
 	}
 	c.deprecations = deprecations(md, local)
@@ -176,9 +172,9 @@ func parse(text, source string, local bool) (*Config, error) {
 }
 
 // Validate checks the structural rules that do not depend on the filesystem.
-func (c *Config) Validate() error { return c.validate(RepoConfigRel, false) }
+func (c *Config) Validate() error { return c.validate(RepoConfigRel) }
 
-func (c *Config) validate(source string, local bool) error {
+func (c *Config) validate(source string) error {
 	names := make([]string, 0, len(c.Optional))
 	for name := range c.Optional {
 		names = append(names, name)
@@ -220,7 +216,10 @@ func (c *Config) validate(source string, local bool) error {
 			return fmt.Errorf("%s: empty repos entry", source)
 		}
 	}
-	if err := validateProfiles(source, c.Profiles, local); err != nil {
+	if err := validateProfiles(source, c.Profiles); err != nil {
+		return err
+	}
+	if err := validateHooks(source, c.Hooks); err != nil {
 		return err
 	}
 	for key, p := range c.Projects {
@@ -230,43 +229,29 @@ func (c *Config) validate(source string, local bool) error {
 		if p == nil {
 			continue
 		}
-		if p.Repo != "" || len(p.Repos) > 0 || p.Profile != "" || len(p.Projects) > 0 || len(p.Profiles) > 0 {
-			return fmt.Errorf("%s: projects[%q] may only set shared, skip, include, optional, links", source, key)
+		if len(p.Repos) > 0 || p.Profile != "" || len(p.Projects) > 0 || len(p.Profiles) > 0 {
+			return fmt.Errorf("%s: projects[%q] may only set shared, skip, include, optional, links, hooks", source, key)
 		}
-		if err := p.validate(fmt.Sprintf("%s: projects[%q]", source, key), true); err != nil {
+		if err := p.validate(fmt.Sprintf("%s: projects[%q]", source, key)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateProfiles(source string, profiles map[string]Profile, local bool) error {
+func validateProfiles(source string, profiles map[string]Profile) error {
 	names := make([]string, 0, len(profiles))
 	for name := range profiles {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		p := profiles[name]
 		if name == "" {
 			return fmt.Errorf("%s: profile name must not be empty", source)
 		}
-		if !local && len(p.Repos) > 0 {
-			return fmt.Errorf("%s: profile %q: repos is only allowed in the local config", source, name)
-		}
-		for _, r := range p.Repos {
-			if r == "" {
-				return fmt.Errorf("%s: profile %q: empty repos entry", source, name)
-			}
-		}
-		for _, w := range p.With {
+		for _, w := range profiles[name].With {
 			if w == "" {
 				return fmt.Errorf("%s: profile %q: empty with entry", source, name)
-			}
-		}
-		for _, pkg := range p.Packages {
-			if pkg == "" {
-				return fmt.Errorf("%s: profile %q: empty packages entry", source, name)
 			}
 		}
 	}
@@ -285,6 +270,27 @@ func checkInclude(include map[string][]string) error {
 				return fmt.Errorf("include %q: entry %q: hidden names are not allowed; dot-* entries already deploy", pkg, name)
 			case strings.Contains(name, "##") || strings.HasSuffix(name, ".tmpl"):
 				return fmt.Errorf("include %q: entry %q: name what it deploys as, without ## or .tmpl", pkg, name)
+			}
+		}
+	}
+	return nil
+}
+
+// validateHooks checks per-package hook names and commands.
+func validateHooks(source string, hooks map[string]Hook) error {
+	names := make([]string, 0, len(hooks))
+	for name := range hooks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+			return fmt.Errorf("%s: invalid hook package %q", source, name)
+		}
+		h := hooks[name]
+		for _, command := range append(append([]string{}, h.Post...), h.Always...) {
+			if strings.TrimSpace(command) == "" {
+				return fmt.Errorf("%s: hook %q: empty command", source, name)
 			}
 		}
 	}
@@ -359,6 +365,15 @@ func (c *Config) Merge(local *Config) {
 			c.Include = map[string][]string{}
 		}
 		c.Include[pkg] = append(c.Include[pkg], names...)
+	}
+	for name, hook := range local.Hooks {
+		cur := c.Hooks[name]
+		cur.Post = append(cur.Post, hook.Post...)
+		cur.Always = append(cur.Always, hook.Always...)
+		if c.Hooks == nil {
+			c.Hooks = map[string]Hook{}
+		}
+		c.Hooks[name] = cur
 	}
 	for name, g := range local.Optional {
 		cur := c.Optional[name]

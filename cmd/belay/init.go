@@ -40,13 +40,8 @@ func cmdInit(args []string, profile, localConfig string, check bool, stdout, std
 		return fail(err)
 	}
 
-	profiles := maps.Clone(local.Profiles)
-	if profiles == nil {
-		profiles = map[string]manifest.Profile{}
-	}
-	maps.Copy(profiles, cfg.Profiles)
-	names := slices.Sorted(maps.Keys(profiles))
-	if _, ok := profiles[profile]; profile != "" && !ok {
+	names := slices.Sorted(maps.Keys(cfg.Profiles))
+	if _, ok := cfg.Profiles[profile]; profile != "" && !ok {
 		known := "none are defined"
 		if len(names) > 0 {
 			known = "known: " + strings.Join(names, ", ")
@@ -141,35 +136,18 @@ type initEdit struct {
 func planInit(local *manifest.Config, dir, profile, home string) initEdit {
 	var add []string
 	byHand := false
-	active := local.Profile
-	if profile != "" && profile != active {
-		byHand = active != ""
-		active = profile
+	if profile != "" && profile != local.Profile {
+		byHand = local.Profile != ""
 		add = append(add, tomlLine("profile", profile))
 	}
 
-	// The repos a bare belay runs, in the order repoRoots prefers them.
-	table := ""
-	repos := local.Profiles[active].Repos
-	switch {
-	case len(repos) > 0:
-		table = fmt.Sprintf("[profiles.%s]", tomlKey(active))
-	case len(local.Repos) > 0:
-		repos = local.Repos
-	case local.Repo != "":
-		repos = []string{local.Repo}
-	}
-	if !containsRepo(repos, dir, home) {
+	if !containsRepo(local.Repos, dir, home) {
 		entry := dir
 		if rel, err := filepath.Rel(home, dir); err == nil && filepath.IsLocal(rel) {
 			entry = "~/" + filepath.ToSlash(rel)
 		}
-		lines := []string{tomlLine("repos", append(slices.Clone(repos), entry))}
-		if table != "" {
-			lines = append([]string{table}, lines...)
-		}
-		byHand = byHand || len(repos) > 0
-		add = append(add, lines...)
+		byHand = byHand || len(local.Repos) > 0
+		add = append(add, tomlLine("repos", append(slices.Clone(local.Repos), entry)))
 	}
 	if byHand {
 		return initEdit{manual: add}
@@ -255,9 +233,6 @@ func tomlLine(key string, value any) string {
 	_ = toml.NewEncoder(&b).Encode(map[string]any{key: value})
 	return strings.TrimSuffix(b.String(), "\n")
 }
-
-// tomlKey quotes a table name part when it is not a bare key.
-func tomlKey(name string) string { return toml.Key{name}.String() }
 
 func indent(lines []string) string {
 	return "  " + strings.Join(lines, "\n  ") + "\n"
