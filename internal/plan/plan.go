@@ -95,6 +95,9 @@ type Options struct {
 	// LocalLinks are machine-wide target -> source placements, independent of
 	// repo roots. Both sides must be absolute or relative to home via ~/.
 	LocalLinks map[string]string
+	// LocalShared keeps matching machine-wide shared entries on explicit repo
+	// runs. Unmatched entries may refer to repos not included in the run.
+	LocalShared []string
 	// With and Packages are command-line selections applied to every repo.
 	// Packages overrides any per-repo profile packages.
 	With     []string

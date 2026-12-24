@@ -14,9 +14,7 @@ depth (`pkg/dot-config/nvim/init.lua` -> `~/.config/nvim/init.lua`).
 - **Repo config:** `<repo>/.belay/config.toml`, optional, committed.
 - **Local config:** `$XDG_CONFIG_HOME/belay/config.toml` (usually
   `~/.config/belay/config.toml`), per machine, merges over every repo config.
-- **Repo root resolution:** `-C DIR`, else the nearest `.belay/config.toml`
-  walking up, else the local config's `repo` key, else the git root if it holds
-  a package. There is no cwd fallback, and home or a parent of it is rejected.
+- **Repo root resolution:** `-C DIR`, else the local config's `repos` list, else the nearest `.belay/config.toml` walking up, else the git root if it holds a package. There is no cwd fallback, and home or a parent of it is rejected.
 
 Never invent a second config format. Repo settings go under `.belay/`, machine
 settings in the local config. Top-level local `[links]` are machine-wide and are not merged into each repo.
@@ -66,27 +64,16 @@ repos = ["~/dotfiles", "~/code/work-dotfiles"]
 Then `belay` runs both as one folded plan, so both may contribute to
 `~/.config/nvim`. `-C` is repeatable and overrides this list.
 
-**Select a profile:** a profile is a named selection. The repo defines what it
-means; the local config picks it.
+**Choose what a machine deploys:** Top-level packages deploy everywhere unless you mark them optional. To include an existing `desk/` package only on machines using the `work` profile, define this in `<repo>/.belay/config.toml`:
 
 ```toml
-# <repo>/.belay/config.toml
+[optional.desk]
+
 [profiles.work]
-with = ["work"]       # optional groups
-packages = ["nvim"]   # replaces the default selection
+with = ["desk"]
 ```
 
-This selects `nvim` plus the `work` group, without selecting the other default packages.
-
-```toml
-# ~/.config/belay/config.toml
-profile = "work"
-# a profile may also choose the repos:
-[profiles.work]
-repos = ["~/dotfiles", "~/code/work-dotfiles"]
-```
-
-`belay --profile other` overrides the active profile. Plain `belay` removes managed links outside the new selection: preview with `belay -n`, or use `--no-prune` to retain them. Naming packages or groups or passing `--with` only adds or repairs links; the legacy `packages` field also keeps unselected links for that repo.
+Pick it on the machine: put `profile = "work"` at the top level of the local config (`~/.config/belay/config.toml`, or `$XDG_CONFIG_HOME/belay/config.toml` if set), or run `belay init -p work REPO`. Plain `belay` then deploys the defaults plus `desk` and removes managed links outside that selection; preview with `belay -n`, keep them with `--no-prune`, or override the choice for one run with `-p NAME`. Naming packages or groups or passing `--with` only adds or repairs links. With multiple repos, each repo defines what the profile adds there. `-C` can run a repo that doesn't define the local choice; an unknown `-p` still fails. For older settings, use the README's [migration table](https://github.com/sfrieds3/belay#migrate-legacy-config).
 
 **Add a machine-wide link:** put it in the top-level `[links]` table in the local config. It is planned once regardless of repo selection and deployed when no positional package or group names are given. Use an absolute or `~/...` source, which may be outside all repos. A machine-wide link cannot claim a target also declared by a repo.
 
@@ -120,7 +107,7 @@ overwritten: move the change into the template, or delete the generated file
 to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
 won't render over files git tracks.
 
-**Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. For example, put `[optional.nvim]` and `when = { os = "darwin" }` in the repo config to select the existing `nvim/` package by default on macOS. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` or `when = { hostname = "box" }` to include the group by default on matching machines. If both keys are present, both must match exactly. Positional names and profile `packages` replace the default selection; `-w NAME`, `--with all`, naming the group/package, and profile `with` still work regardless of `when`. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
+**Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` for a group that should deploy automatically on macOS. Naming a package or group selects it instead of the defaults; `--with GROUP` and the profile's `with` list add groups to the selection. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 
 **Explicit links:** `[links]` (target -> source) places a single link, whole dir
 or file, at an exact path. The parent is created real, so it is never buried in a

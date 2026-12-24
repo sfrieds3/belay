@@ -110,6 +110,8 @@ type Config struct {
 	Profile string `toml:"profile"`
 	// Projects scopes local overrides to one repo root, keyed by path.
 	Projects map[string]*Config `toml:"projects"`
+
+	deprecations []string
 }
 
 // Default returns the configuration used when there is no repo config.
@@ -163,6 +165,7 @@ func parse(text, source string, local bool) (*Config, error) {
 	if err := c.validate(source, local); err != nil {
 		return nil, err
 	}
+	c.deprecations = deprecations(md, local)
 	return c, nil
 }
 

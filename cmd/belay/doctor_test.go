@@ -130,10 +130,10 @@ func TestDoctorIgnoresPendingChangesAndSkipsSymlinkTrees(t *testing.T) {
 	}
 	localConfig(t, "profile = 'base'\n[profiles.base]\npackages = ['git']\n")
 	args := []string{"doctor", "-C", repo, "--home", home}
-	if code, out, errs := exec(t, args...); code != 0 || !strings.Contains(out, "no layout problems") || errs != "" {
+	if code, out, errs := exec(t, args...); code != 0 || !strings.Contains(out, "no layout problems") || !onlyDeprecations(errs, 2) {
 		t.Fatalf("doctor = %d; stdout=%q stderr=%q", code, out, errs)
 	}
-	if code, out, errs := exec(t, append(args, "-q")...); code != 0 || out != "" || errs != "" {
+	if code, out, errs := exec(t, append(args, "-q")...); code != 0 || out != "" || !onlyDeprecations(errs, 2) {
 		t.Fatalf("quiet doctor = %d; stdout=%q stderr=%q", code, out, errs)
 	}
 	for _, path := range []string{filepath.Join(repo, "git/.belay"), filepath.Join(home, ".good"), filepath.Join(home, ".config")} {

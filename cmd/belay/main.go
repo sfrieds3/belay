@@ -36,10 +36,11 @@ Each top-level directory with a dot-* entry is a package; dot-* entries deploy
 into home with dot- renamed to . at every depth. Directories shared by two or
 more packages, and parents like ~/.config and ~/.ssh, become real directories,
 everything else is linked whole.
-[optional.NAME] selects a nested group or a same-named top-level package.
-Optional entries deploy when explicitly selected or when 'when' matches.
-Repo config lives in .belay/config.toml; the local config can add repos,
-scope overrides per repo, and pick a profile.
+Top-level packages deploy by default. In the repo's .belay/config.toml, put
+[optional.desk] to make desk optional, then [profiles.work] with a line
+with = ["desk"] to add it to the defaults for work. Choose profile = "work"
+in the local config (see --local-config below), or use -p work for one run.
+Use when = { os = "darwin" } for an optional group that's tied to an OS.
 
 Usage:
   belay [flags] [PACKAGE|GROUP...]
@@ -64,9 +65,9 @@ Flags:
       --home DIR           target home (default: $HOME)
   -w, --with GROUP         deploy an optional group (repeatable; all = every
                            group)
-  -p, --profile NAME       active profile (default: the local config's profile)
-      --local-config FILE  local config (default:
-                           $XDG_CONFIG_HOME/belay/config.toml)
+  -p, --profile NAME       select a repo-defined profile for this run
+      --local-config FILE  local config (~/.config/belay/config.toml or
+                           $XDG_CONFIG_HOME/belay/config.toml if set)
       --no-local           skip the local config
       --no-foreign         doctor: hide foreign links
   -n, --check              dry run: print the plan; exit 1 if anything would
@@ -86,13 +87,14 @@ Flags:
 
 Init records DIR (default: the current git root) in the local config so a bare
 belay works from anywhere; see belay init --help.
-Plain belay prunes managed links outside the current selection.
-Positional names or profile packages narrow without pruning; --with only adds.
+Plain belay makes links match the machine's selection, removing the rest.
+Naming packages or groups selects those instead of the defaults. That and
+--with only add links. The profile's groups are added either way.
 Diff prints the plan's content changes as unified diffs without changing files.
 Status reports installed links and deployment issues without changing files.
 Doctor reports layout problems across all packages and groups without writing.
-Unlink removes links for explicitly named packages or groups. The profile can
-scope repos but does not select packages or groups; use -n to preview removals.
+Unlink removes links only for explicitly named packages or groups, regardless
+of the profile; use -n to preview removals.
 Add moves one file or directory from home into a package (dot- renamed) and
 links it; see belay add --help.
 Render prints what a template (.tmpl entry) deploys, addressed by target path
@@ -150,7 +152,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&adopt, "adopt", false, "adopt existing real files and directories into the repo")
 	fs.BoolVar(&backup, "backup", false, "move conflicting link targets aside before linking")
 	fs.StringVar(&profile, "p", "", "active profile `NAME`")
-	fs.StringVar(&profile, "profile", "", "active profile `NAME` (default: the local config's profile)")
+	fs.StringVar(&profile, "profile", "", "select repo-defined profile `NAME` for this run")
 	fs.StringVar(&localConfig, "local-config", "", "local config `FILE`")
 	fs.BoolVar(&noLocal, "no-local", false, "skip the local config")
 	fs.BoolVar(&noForeign, "no-foreign", false, "hide foreign links")
@@ -234,7 +236,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}, stdout, stderr, out, errs)
 	}
 	if command == "doctor" {
-		return runDoctor(args, stdout, out, fail, doctorOptions{
+		return runDoctor(args, stdout, out, fail, configWarnings(stderr), doctorOptions{
 			dirs: dirs, home: home, localConfig: localConfig, profile: profile, noLocal: noLocal, noForeign: noForeign, quiet: quiet,
 		})
 	}
@@ -244,18 +246,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var local *manifest.Config
+	localPath := localConfigPath(localConfig)
+	var warningOutput io.Writer
+	if !namesOnly {
+		warningOutput = stderr
+	}
+	warn := configWarnings(warningOutput)
 	if !noLocal {
-		if local, err = manifest.LoadLocal(localConfigPath(localConfig)); err != nil {
+		if local, err = manifest.LoadLocal(localPath); err != nil {
 			fail(err.Error())
 			return 2
 		}
 	}
-	active := profile
-	if active == "" && local != nil {
-		active = local.Profile
-	}
+	warn(local)
+	active := chooseProfile(profile, localPath, local)
 	cfgHome := configHome()
-	roots, err := repoRoots(dirs, local, active, cfgHome, targetHome(home), nil)
+	roots, err := repoRoots(dirs, local, active.name, cfgHome, targetHome(home), nil)
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -264,13 +270,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
 		return 2
 	}
-	runs, err := repoRuns(roots, local, active, cfgHome, nil)
+	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
 	if err != nil {
 		fail(err.Error())
 		return 2
 	}
-	if active != "" && !profileDefined(active, local, runs) {
-		fail(fmt.Sprintf("unknown profile %q", active))
+	if err := active.validate(local, runs, len(dirs) > 0); err != nil {
+		fail(err.Error())
 		return 2
 	}
 	if namesOnly {
@@ -307,7 +313,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		positional = nil
 	}
 	opts := plan.Options{
-		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars,
+		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), Vars: vars,
 		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Backup: backup,
 		// A missing inherited profile must not turn defaults into a new selection.
 		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),

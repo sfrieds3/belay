@@ -710,7 +710,7 @@ func buildLayout(opts Options, report func(error)) (*layout, error) {
 	for parent := range l.children {
 		sort.Strings(l.children[parent])
 	}
-	if err := l.decideReal(); err != nil {
+	if err := l.decideReal(opts.LocalShared); err != nil {
 		return nil, err
 	}
 	l.place()
@@ -786,7 +786,7 @@ func (l *layout) configLabel(ri int) string {
 }
 
 // decideReal applies the folding rules. Home is always real.
-func (l *layout) decideReal() error {
+func (l *layout) decideReal(localShared []string) error {
 	// Rule 2: two or more packages in or below a directory.
 	for target, n := range l.nodes {
 		if n.isDir && len(n.pkgs) >= 2 {
@@ -809,6 +809,9 @@ func (l *layout) decideReal() error {
 	// package name may live in any repo, and a path may be planned by any.
 	if err := l.applyShared(); err != nil {
 		return err
+	}
+	for _, entry := range localShared {
+		l.markShared(entry)
 	}
 	// Rule 3c: a directory holding ## alternates or templates is always real:
 	// a whole-directory link would expose the variant names or .tmpl suffix.

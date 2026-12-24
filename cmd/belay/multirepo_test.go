@@ -95,7 +95,11 @@ packages = ["pb"]
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append([]string{"-n", "--home", home}, tc.args...)...)
-			if code != 1 || stderr != "" || strings.Count(out, "+ ~/.config/local.conf") != tc.want ||
+			warnings := 3
+			if tc.name == "no local config" {
+				warnings = 0
+			}
+			if code != 1 || !onlyDeprecations(stderr, warnings) || strings.Count(out, "+ ~/.config/local.conf") != tc.want ||
 				strings.Contains(out, "+ ~/.scoped.conf") != tc.scoped {
 				t.Fatalf("dry run = %d, out=%q stderr=%q", code, out, stderr)
 			}
@@ -111,7 +115,10 @@ packages = ["pb"]
 	if got, err := os.Readlink(target); err != nil || got != source {
 		t.Fatalf("link destination = %q, %v; want %q", got, err, source)
 	}
-	checkStatus(t, 0, append([]string{"status"}, base...), []string{"managed local [links]: ~/.config/local.conf"}, []string{"foreign:"})
+	code, out, stderr := exec(t, append([]string{"status"}, base...)...)
+	if code != 0 || !onlyDeprecations(stderr, 3) || !strings.Contains(out, "managed local [links]: ~/.config/local.conf") || strings.Contains(out, "foreign:") {
+		t.Fatalf("status = %d, out=%q stderr=%q", code, out, stderr)
+	}
 	if code, out, stderr := exec(t, append([]string{"doctor"}, base...)...); code != 0 {
 		t.Fatalf("doctor = %d, out=%q stderr=%q", code, out, stderr)
 	}
@@ -214,7 +221,7 @@ with = ["personal"]
 	// The active profile comes from the local config...
 	localConfig(t, fmt.Sprintf("repos = [%q, %q]\nprofile = \"work\"\n", repoA, repoB))
 	code, out, _ = exec(t, "--home", home, "-n")
-	if code != 1 || !strings.Contains(out, "+ ~/.config/mine") {
+	if code != 1 || !strings.Contains(out, "+ ~/.config/mine") || !strings.Contains(out, "+ ~/.config/common/a.conf") || !strings.Contains(out, "+ ~/.config/common/b.conf") {
 		t.Fatalf("with the work profile = %d %q", code, out)
 	}
 
