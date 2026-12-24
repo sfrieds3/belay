@@ -77,7 +77,7 @@ func TestDoctorCollectsIndependentProblems(t *testing.T) {
 
 func TestDoctorNoForeignHidesOnlyForeignLinks(t *testing.T) {
 	repo, home := setupCLI(t)
-	write(t, filepath.Join(home, ".config/nvim/keep"), "keep")
+	write(t, filepath.Join(home, ".config/nvim/init.lua"), "mine")
 	foreign := t.TempDir()
 	localConfig(t, `[links]
 "~/.config/missing-local" = "~/gone"

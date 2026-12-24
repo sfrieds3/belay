@@ -158,7 +158,7 @@ Without `-C` or `repos`, the repo is the nearest directory with a `.belay/config
 
 A link into a repo is belay's when it points to a deployable package entry, generated output, or a configured source (including their descendants), or when its destination in the repo has disappeared. Repo aliases count as the same repo. A link to the repo itself or its docs is foreign unless configured. External sources are managed only at their exact configured targets. A run never prunes links owned by a repo outside the run.
 
-Folding covers exactly the repos in the run. Switching repo sets (for example, using `-C` to run just one of them) can therefore turn a previously folded directory into a real-directory conflict: `~/.config/nvim` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
+Folding covers the repos in the run and the ones in the local config, so `-C` to run just one of them produces the same layout: `~/.config/nvim`, made real by A+B, stays real when only A runs. The repos left out affect nothing else; none of their files are deployed or pruned. Repos that are only ever named with `-C` are not known to other runs. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
 
 ## Adding one file
 
@@ -364,7 +364,7 @@ belay completion fish > ~/.config/fish/completions/belay.fish
 - A symlink is managed if it points to a deployable source or a missing destination in one of the run's repos, with repo aliases resolved. For sources outside those repos, only the exact configured target is managed. Foreign links and real files are conflicts unless an explicit `--adopt` or `--backup` applies.
 - A plain run prunes managed links outside the current selection, unless you pass `--no-prune` or a repo-scoped run ignores an unavailable inherited profile. Naming packages or groups or passing `--with` never prunes links. Belay checks home, known layout directories, and directories it previously marked without following directory symlinks; outside home it checks only explicit config targets.
 - An old folded directory symlink where a real directory is now wanted is migrated to a real directory and per-file links.
-- When the plan wants a whole-directory link instead of a real directory, belay can re-fold it if it contains only directories and managed links. Links at planned paths must match. Stale links at unplanned paths can be removed as part of re-folding on a converging run. `--no-prune` and additive runs leave them in place and report a conflict.
+- When the plan wants a whole-directory link instead of a real directory, belay can re-fold it if it contains only directories and managed links. Links at planned paths must match. Stale links at unplanned paths can be removed as part of re-folding on a converging run. When it cannot re-fold, because the directory holds other files or links, or `--no-prune` or an additive run keeps stale links, belay keeps the directory and links the files inside it. It reports a conflict only if something sits where one of those links would go. `--adopt` and `--backup` still act on the directory as a whole.
 - Links are relative when the source is inside any repo of the run, so a moved repo keeps working; config links to outside sources are absolute.
 - Runs are idempotent: a second run reports nothing to do.
 

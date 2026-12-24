@@ -100,6 +100,35 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home, target stri
 	return roots, nil
 }
 
+// foldingRepos returns the machine's repos that a -C run leaves out, so they
+// still shape the layout. One that cannot be loaded is skipped: the run does
+// not deploy it.
+func foldingRepos(dirs, roots []string, local *manifest.Config, profile, home, target string) []plan.RepoSpec {
+	if len(dirs) == 0 || local == nil || len(local.Repos) == 0 && len(local.Profiles[profile].Repos) == 0 {
+		return nil
+	}
+	ignore := func(error) {}
+	all, err := repoRoots(nil, local, profile, home, target, ignore)
+	if err != nil {
+		return nil
+	}
+	running := map[string]bool{}
+	for _, root := range roots {
+		running[repoIdentity(root)] = true
+	}
+	var others []string
+	for _, root := range all {
+		if !running[repoIdentity(root)] {
+			others = append(others, root)
+		}
+	}
+	runs, err := repoRuns(others, local, profile, repoRunOptions{home: home, warn: func(*manifest.Config) {}, report: ignore})
+	if err != nil {
+		return nil
+	}
+	return repoSpecs(runs)
+}
+
 // Keep the user's path for config and diagnostics, but deduplicate aliases.
 func repoIdentity(root string) string {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {

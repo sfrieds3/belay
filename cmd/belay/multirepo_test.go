@@ -295,3 +295,23 @@ func TestConfigPathsUseRealHome(t *testing.T) {
 		t.Fatalf("config paths with --home = %d %q %q", code, out, stderr)
 	}
 }
+
+func TestSingleRepoRunFoldsAsTheWholeMachine(t *testing.T) {
+	repoA, repoB, home := setupTwo(t)
+	t.Setenv("HOME", home)
+	write(t, filepath.Join(repoA, "demo/dot-config/demo/one"), "1")
+	write(t, filepath.Join(repoB, "demo/dot-config/demo/two"), "2")
+	local := filepath.Join(t.TempDir(), "config.toml")
+	write(t, local, fmt.Sprintf("repos = [%q, %q]\n", repoA, repoB))
+
+	if code, out, stderr := exec(t, "-C", repoA, "--home", home, "--local-config", local); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, out, stderr)
+	}
+	info, err := os.Lstat(filepath.Join(home, ".config/demo"))
+	if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("~/.config/demo should be a real directory: %v %v", info, err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".config/demo/two")); !os.IsNotExist(err) {
+		t.Fatalf("the left-out repo must not deploy: %v", err)
+	}
+}

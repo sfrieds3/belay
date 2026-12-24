@@ -860,8 +860,9 @@ func TestRefoldAfterPackageRemoval(t *testing.T) {
 	unplanned := filepath.Join(target, "app", "old.conf")
 	symlink(t, filepath.Join(source, "app", "a.conf"), unplanned)
 
+	// --no-prune keeps the stale links, so the directory stays as it is.
 	p := build(t, repo, home, "", func(o *buildOpts) { o.NoPrune = true })
-	want(t, names(p, home), []string{"conflict ~/.demo"})
+	want(t, names(p, home), nil)
 	p = build(t, repo, home, "")
 	want(t, names(p, home), []string{"replace ~/.demo"})
 	for _, part := range []string{"not in the current selection", "~/.demo/app/b.conf", "~/.demo/app/old.conf"} {
@@ -895,7 +896,8 @@ func TestRefoldRejectsForeignLink(t *testing.T) {
 	foreign := filepath.Join(target, "app", "foreign.conf")
 	dest := filepath.Join(t.TempDir(), "other-repo", "missing.conf")
 	symlink(t, dest, foreign)
-	want(t, names(build(t, repo, home, ""), home), []string{"conflict ~/.demo"})
+	// A new plan links inside the directory and leaves the foreign link alone.
+	want(t, names(build(t, repo, home, ""), home), []string{"create ~/.demo/app/a.conf"})
 	res := apply.Run(p, []string{repo})
 	if res.Applied != 0 || len(res.Errors) != 1 {
 		t.Fatalf("expected stale replacement to be refused, got %+v", res)
@@ -905,26 +907,26 @@ func TestRefoldRejectsForeignLink(t *testing.T) {
 	}
 }
 
-func TestMigrationRealToLinkConflict(t *testing.T) {
+func TestRealDirectoryWithOtherFilesKeepsPerFileLinks(t *testing.T) {
 	repo, home := setup(t)
 	source := filepath.Join(repo, "nvim", "dot-config", "nvim")
 	write(t, filepath.Join(source, "init.lua"), "vim")
+	write(t, filepath.Join(source, "lua", "a.lua"), "lua")
 	write(t, filepath.Join(repo, "git", "dot-config", "git", "config"), "git")
 	target := filepath.Join(home, ".config", "nvim")
 	symlink(t, filepath.Join(source, "init.lua"), filepath.Join(target, "init.lua"))
 	write(t, filepath.Join(target, "keep.txt"), "keep")
 
 	p := build(t, repo, home, "")
-	if !slices.Contains(names(p, home), "conflict ~/.config/nvim") {
-		t.Fatalf("expected a conflict, got %v", names(p, home))
+	got := names(p, home)
+	if slices.Contains(got, "conflict ~/.config/nvim") || !slices.Contains(got, "create ~/.config/nvim/lua") {
+		t.Fatalf("expected links inside the directory, got %v", got)
 	}
 	run(t, p, repo)
 	if data, err := os.ReadFile(filepath.Join(target, "keep.txt")); err != nil || string(data) != "keep" {
-		t.Fatalf("conflicting file changed: %q %v", data, err)
+		t.Fatalf("unrelated file changed: %q %v", data, err)
 	}
-	if _, err := os.Lstat(filepath.Join(target, "init.lua")); err != nil {
-		t.Fatalf("conflicting link removed: %v", err)
-	}
+	want(t, names(build(t, repo, home, ""), home), nil)
 }
 
 func TestConflictUntouched(t *testing.T) {

@@ -3,6 +3,7 @@ package plan
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,7 +92,11 @@ type Options struct {
 	// Repos are the repos to plan together. Targets are folded across all of
 	// them, so they must share one home.
 	Repos []RepoSpec
-	Home  string
+	// Folding lists the machine's repos that this run leaves out. They keep
+	// directories real as they would in a full run, and nothing else: none of
+	// their entries are deployed, owned, or pruned.
+	Folding []RepoSpec
+	Home    string
 	// LocalLinks are machine-wide target -> source placements, independent of
 	// repo roots. They override repo config links at the same target. Both
 	// sides must be absolute or relative to home via ~/.
@@ -400,6 +405,19 @@ func (p *planner) placementActions() ([]Action, error) {
 			}
 			continue
 		}
+		if a != nil && a.IsConflict() {
+			inside, ok, err := p.linkInside(link)
+			if err != nil {
+				if p.l.stop(err) {
+					return nil, err
+				}
+				continue
+			}
+			if ok {
+				linkActions = append(linkActions, inside...)
+				continue
+			}
+		}
 		if a != nil {
 			switch a.Type {
 			case Replace, Backup:
@@ -483,6 +501,69 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
 	return p.backupConflict(link, info, "target exists and is not a symlink")
+}
+
+// linkInside plans a package directory entry by entry, keeping the real
+// directory already at its target. It succeeds only when that replaces nothing:
+// any entry that would conflict leaves the directory's own conflict to stand.
+// --adopt and --backup say what to do with such a directory, so they opt out.
+func (p *planner) linkInside(link linkEntry) (_ []Action, kept bool, _ error) {
+	if !link.isDir || link.config || p.adopt || p.backup {
+		return nil, false, nil
+	}
+	info, err := os.Lstat(link.target)
+	if err != nil || !info.IsDir() {
+		return nil, false, nil
+	}
+	// A directory that can't be kept must leave no trace of the attempt.
+	planned, replacing := p.planned, maps.Clone(p.replacing)
+	defer func() {
+		if !kept {
+			p.planned, p.replacing = planned, replacing
+		}
+	}()
+	var actions []Action
+	var folded []string
+	entries := map[string]linkEntry{}
+	if len(p.l.children[link.target]) == 0 {
+		return nil, false, nil
+	}
+	for _, target := range p.l.children[link.target] {
+		n := p.l.nodes[target]
+		child := linkEntry{target: target, source: n.source, isDir: n.isDir, pkg: link.pkg}
+		a, err := p.linkAction(child)
+		if err != nil {
+			return nil, false, err
+		}
+		switch {
+		case a == nil || a.Type == Create || a.Type == Relink:
+			entries[target] = child
+			if a != nil {
+				actions = append(actions, *a)
+			}
+		case a.Type == Replace:
+			folded = append(folded, a.Target)
+			entries[target] = child
+			actions = append(actions, *a)
+		case a.IsConflict():
+			inside, ok, err := p.linkInside(child)
+			if err != nil || !ok {
+				return nil, false, err
+			}
+			actions = append(actions, inside...)
+		default:
+			return nil, false, nil
+		}
+	}
+	for _, target := range folded {
+		p.replacing[target] = true
+	}
+	// Pruning now judges each link inside, not the directory as a whole. The
+	// map may be the layout's own, so copy it before changing it.
+	p.planned = maps.Clone(p.planned)
+	delete(p.planned, link.target)
+	maps.Copy(p.planned, entries)
+	return actions, true, nil
 }
 
 // configLinkAction plans one explicit link. Machine-wide entries do not
