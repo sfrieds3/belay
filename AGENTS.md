@@ -54,6 +54,9 @@ them, and `cmd/belay` is the CLI.
   narrow deployment without pruning the narrowed scope. Inventory checks only
   direct entries in home, known layout directories, and marked directories;
   it never descends through symlinks.
+- The local config belongs to the user. `belay init` is the only writer: it
+  creates the file or adds top-level keys above its contents, and prints the
+  edit when that would mean changing a line.
 
 ## Helping users configure
 

@@ -83,7 +83,7 @@ func TestNoRepoIsRefused(t *testing.T) {
 	root, home, link := setupHome(t)
 	for _, dir := range []string{home, mkdir(t, filepath.Join(root, "elsewhere"))} {
 		t.Chdir(dir)
-		assertRefused(t, home, link, "no dotfiles repo found; name one with -C DIR")
+		assertRefused(t, home, link, "no dotfiles repo found; name one with -C DIR, or record one with belay init DIR")
 	}
 }
 

@@ -21,6 +21,13 @@ depth (`pkg/dot-config/nvim/init.lua` -> `~/.config/nvim/init.lua`).
 Never invent a second config format. Repo settings go under `.belay/`, machine
 settings in the local config. Top-level local `[links]` are machine-wide and are not merged into each repo.
 
+## First-time setup
+
+`belay init [DIR]` records DIR (default: the current git root) in the local
+config so a bare `belay` works from anywhere; `-p NAME` records a profile the
+repo defines. It deploys nothing, is safe to rerun, and prints the edit instead
+of rewriting existing lines. Preview with `belay init -n`.
+
 ## Inspect before changing
 
 ```sh

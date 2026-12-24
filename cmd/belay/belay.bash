@@ -26,7 +26,7 @@ _belay() {
       esac
     fi
     if [[ -z $literal && -z $cmd ]] && (( npos == 0 )) &&
-      [[ " add completion diff status doctor unlink render vars " == *" $w "* ]]; then
+      [[ " init add completion diff status doctor unlink render vars " == *" $w "* ]]; then
       cmd=$w
     else
       (( npos++ ))
@@ -37,6 +37,7 @@ _belay() {
   common="-C --dir --home -p --profile --local-config --no-local --color --version --help"
   case $cmd in
     "") flags="$common -w --with -n --check --no-prune --adopt --backup -q --quiet --json --names" ;;
+    init) flags="-p --profile --local-config -n --check --help" ;;
     add) flags="$common -n --check -q --quiet" ;;
     completion) flags="--help" ;;
     diff) flags="$common -w --with --no-prune --adopt --backup -q --quiet" ;;
@@ -63,6 +64,7 @@ _belay() {
 
   case $cmd in
     completion) COMPREPLY=($(compgen -W "zsh bash fish" -- "$cur")); return ;;
+    init) COMPREPLY=($(compgen -d -- "$cur")); return ;;
     doctor|vars) return ;;
     add)
       if (( npos == 0 )); then
@@ -74,7 +76,7 @@ _belay() {
     *) names=$(belay --names 2>/dev/null) ;;
   esac
   if [[ -z $cmd && -z $literal ]] && (( npos == 0 )); then
-    names="add completion diff status doctor unlink render vars $names"
+    names="init add completion diff status doctor unlink render vars $names"
   fi
   COMPREPLY=($(compgen -W "$names" -- "$cur"))
 }

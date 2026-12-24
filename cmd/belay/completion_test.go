@@ -19,7 +19,7 @@ func TestCompletionScripts(t *testing.T) {
 		if !strings.Contains(out, jsonFlag) {
 			t.Errorf("completion %s missing --json", shell)
 		}
-		for _, want := range []string{backupFlag, "belay --names", "belay unlink --names", "status", "doctor"} {
+		for _, want := range []string{backupFlag, "belay --names", "belay unlink --names", "status", "doctor", "init"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("completion %s missing %q", shell, want)
 			}

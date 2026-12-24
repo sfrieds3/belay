@@ -25,6 +25,21 @@ var shortFlags = map[string]string{"dir": "C", "with": "w", "profile": "p", "che
 
 var commands = []command{
 	{"", repoFlags + "home with check no-prune adopt backup quiet json names", usageText},
+	{"init", "profile local-config check", `belay init records a dotfiles repo in the local config, so a bare belay works
+from anywhere. It deploys nothing.
+
+Usage:
+  belay init [flags] [DIR]
+
+DIR defaults to the current git root, which must hold a .belay/config.toml or
+a package; an explicit DIR may be a new, empty repo. --profile records this
+machine's profile. A missing local config is created and new keys are added
+above an existing one's contents. When that would mean changing existing
+lines, init prints the edit instead.
+
+Exit codes: 0 recorded, 1 would record (-n), 2 errors, or an edit to make by
+hand.
+`},
 	{"add", repoFlags + "home check quiet", `belay add moves one existing file or directory into a package and links it.
 
 Usage:
