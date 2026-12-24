@@ -88,7 +88,7 @@ func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(er
 		report(err)
 	}
 	if len(roots) > 1 && hasGroupLinks(local) {
-		report(fmt.Errorf("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos"))
+		report(errGroupLinks)
 		local = withoutGroupLinks(local)
 	}
 	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(opts.dirs) > 0, warn: warn, report: report})

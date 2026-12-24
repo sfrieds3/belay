@@ -241,7 +241,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if len(roots) > 1 && hasGroupLinks(local) {
-		fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
+		fail(errGroupLinks.Error())
 		return 2
 	}
 	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
