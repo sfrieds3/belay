@@ -107,7 +107,7 @@ overwritten: move the change into the template, or delete the generated file
 to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
 won't render over files git tracks.
 
-**Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` for a group that should deploy automatically on macOS. Naming a package or group selects it instead of the defaults; `--with GROUP` and the profile's `with` list add groups to the selection. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
+**Optional groups and packages:** `[optional.NAME]` holds packages one level down, or makes a same-named top-level package optional without moving it. Nested packages take precedence; set `dir` explicitly to always use a group container. Use `when = { os = "darwin" }` for a group that should deploy automatically on macOS. Naming packages or groups deploys only those, without the profile's groups; `--with GROUP` adds a group. A local `when` replaces the whole repo condition; `when = {}` makes the group manual again.
 
 **Explicit links:** `[links]` (target -> source) places a single link, whole dir
 or file, at an exact path. The parent is created real, so it is never buried in a

@@ -88,8 +88,8 @@ Flags:
 Init records DIR (default: the current git root) in the local config so a bare
 belay works from anywhere; see belay init --help.
 Plain belay makes links match the machine's selection, removing the rest.
-Naming packages or groups selects those instead of the defaults. That and
---with only add links. The profile's groups are added either way.
+Naming packages or groups deploys only those, without the profile's groups.
+--with adds a group. Neither removes other packages' links.
 Diff prints the plan's content changes as unified diffs without changing files.
 Status reports installed links and deployment issues without changing files.
 Doctor reports layout problems across all packages and groups without writing.

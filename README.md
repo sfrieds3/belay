@@ -277,7 +277,7 @@ belay completion (zsh|bash|fish)
       --version            print the version
 ```
 
-Plain `belay` selects the default packages and the groups enabled for the machine, then makes managed links match: links outside that selection are removed. Use `-n` to preview or `--no-prune` to keep them. Naming packages or groups selects those instead of the defaults, and `--with` adds a group; both only install or repair links and never remove or displace another package's. The active profile's `with` groups are added either way. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
+Plain `belay` selects the default packages and the groups enabled for the machine, then makes managed links match: links outside that selection are removed. Use `-n` to preview or `--no-prune` to keep them. Naming packages or groups deploys only those, so `belay nvim` leaves out the profile's groups too, and `--with` adds a group; both only install or repair links and never remove or displace another package's. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
 
 Flags go before or after the command and names, so `belay nvim -n` and `belay -n status` work; `--` ends them. A flag that a command would not use, such as `status --check`, is an error (exit `2`). `belay COMMAND --help` lists what each command takes.
 
@@ -341,8 +341,8 @@ belay completion fish > ~/.config/fish/completions/belay.fish
 
 ## Safety rules
 
-- A link is "ours" only if it is a symlink whose target resolves lexically inside one of the run's repo roots. Foreign links and real files are conflicts: reported, never touched.
-- Pruning only scans real directories the plan manages (home non-recursively). Only our symlinks that the full plan would not place are removed, so dangling links and links into non-package repo paths go away while other packages' links survive a subset run.
+- A symlink is managed if it points to a deployable source or a missing destination in one of the run's repos, with repo aliases resolved. For sources outside those repos, only the exact configured target is managed. Foreign links and real files are conflicts unless an explicit `--adopt` or `--backup` applies.
+- A plain run prunes managed links outside the current selection, unless you pass `--no-prune` or a repo-scoped run ignores an unavailable inherited profile. Naming packages or groups or passing `--with` never prunes links. Belay checks home, known layout directories, and directories it previously marked without following directory symlinks; outside home it checks only explicit config targets.
 - An old folded directory symlink where a real directory is now wanted is migrated to a real directory and per-file links.
 - When the plan wants a whole-directory link instead of a real directory, belay can re-fold it if it contains only directories and managed links. Links at planned paths must match. Stale links at unplanned paths can be removed as part of re-folding on a converging run. `--no-prune` and additive runs leave them in place and report a conflict.
 - Links are relative when the source is inside any repo of the run, so a moved repo keeps working; config links to outside sources are absolute.

@@ -1055,8 +1055,8 @@ func (l *layout) selectAutomaticGroups(specs []RepoSpec, selected map[owner]bool
 // Command-line names and groups are global: they apply to every repo and are
 // an error only when no repo has them. A repo's own RepoSpec selections come
 // from its profile and restrict only that repo; repos without them keep their
-// defaults. Explicit names (packages or groups) replace the default selection;
-// groups from --with and the profile's with list are additive either way.
+// defaults. Command-line names (packages or groups) replace the default and
+// profile selection; groups from --with are added either way.
 func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (map[owner]bool, error) {
 	selected := map[owner]bool{}
 	if len(cliNames) == 0 {
@@ -1067,9 +1067,12 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 	var allNames, allGroups []string
 	allNames = append(allNames, cliNames...)
 	allGroups = append(allGroups, cliWith...)
-	for _, spec := range specs {
-		allNames = append(allNames, spec.Packages...)
-		allGroups = append(allGroups, spec.With...)
+	// Command-line names replace the profile's whole selection, groups included.
+	if len(cliNames) == 0 {
+		for _, spec := range specs {
+			allNames = append(allNames, spec.Packages...)
+			allGroups = append(allGroups, spec.With...)
+		}
 	}
 
 	for ri := range l.repos {
@@ -1097,7 +1100,7 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 		}
 
 		groups := cliWith
-		if ri < len(specs) {
+		if len(cliNames) == 0 && ri < len(specs) {
 			groups = append(append([]string{}, specs[ri].With...), cliWith...)
 		}
 		for _, group := range groups {
