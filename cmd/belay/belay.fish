@@ -18,6 +18,7 @@ complete -c belay -l no-foreign -n '__fish_seen_subcommand_from doctor' -d 'hide
 complete -c belay -s n -l check -n 'not __fish_seen_subcommand_from doctor' -d 'dry run: print the plan'
 complete -c belay -l no-prune -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'do not remove stale links'
 complete -c belay -l adopt -n 'not __belay_is_unlink; and not __fish_seen_subcommand_from doctor' -d 'adopt existing real files into the repo'
+complete -c belay -l backup -n 'not __fish_seen_subcommand_from status doctor unlink add render vars completion' -d 'move conflicting link targets aside before linking'
 complete -c belay -s q -l quiet -d 'only print changes and errors'
 complete -c belay -l json -n 'not __fish_seen_subcommand_from status doctor completion diff' -d 'print the result as JSON'
 complete -c belay -l diff -n '__fish_seen_subcommand_from render' -d 'show a diff instead of the rendered file'

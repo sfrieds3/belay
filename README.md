@@ -84,7 +84,7 @@ An optional group's `when` table can specify `os` (Go's `GOOS`, e.g. `darwin` or
 
 Link targets are `~/...` or absolute. Sources are `~/...` (relative to the target home), absolute, or repo-relative. The parent directory of every link target is created real, so a link is never buried inside a whole-directory package link, and a config link counts for folding even when its group is not selected. A repo's top-level `[links]` deploy with the default selection, but not when positional names or profile `packages` replace it; a group's `links` deploy whenever that group is selected, including automatically. A package or link in an optional group may claim the same file or link target as a default package, a repo's top-level `[links]`, or a different optional group. If only one owner is selected, its version deploys. If both are selected (for example, `-w GROUP` adds the group alongside the defaults), belay reports a duplicate-target error naming both. Two default owners or two owners in the same optional group cannot share a target.
 
-A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). An existing symlink at the target that points elsewhere is relinked only if it is managed by belay; a foreign symlink is a conflict. A real file or directory is a conflict unless adoption is explicitly requested. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config stops managing it. A configured optional link can be pruned when its group is no longer selected, while its target and source are still known.
+A config link whose source is missing is reported as `? TARGET (source missing: SOURCE)` and changes nothing (not an error, and not a pending change). An existing symlink at the target that points elsewhere is relinked only if it is managed by belay; a foreign symlink is a conflict. A real file or directory is a conflict too, unless `--adopt` or `--backup` applies; `--backup` also moves a foreign symlink aside. Links with a source inside the repo are stored relative, others absolute. Belay is stateless: removing an outside-repo link from the config stops managing it. A configured optional link can be pruned when its group is no longer selected, while its target and source are still known.
 
 Unknown keys are errors, as is a `shared` entry that names no package and no planned target directory. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
 
@@ -145,7 +145,7 @@ belay unlink -n demo work    # preview package demo and optional group work
 belay unlink demo work
 ```
 
-- Name at least one package or group. `-C` and `--profile` scope the repos as usual, but profile package lists, profile `with` entries, and automatic `when` matches do not add anything to the unlink selection. `--with`, `--adopt`, and `--no-prune` do not apply to unlink.
+- Name at least one package or group. `-C` and `--profile` scope the repos as usual, but profile package lists, profile `with` entries, and automatic `when` matches do not add anything to the unlink selection. `--with`, `--adopt`, `--backup`, and `--no-prune` do not apply to unlink.
 - Links for other packages and groups are left alone. Real files and foreign symlinks are never removed. Naming a group can remove its explicit links if they still point at the configured source; it does not remove top-level machine-wide `[links]`.
 - An empty directory can be removed only if belay marked it when it created it. Pre-existing directories and directories from older deployments without that mark are left alone, even if empty. If the filesystem cannot store the mark, belay leaves the directory in place.
 - `-n` and `--json` work as for deployment. Exit codes: `0` success or nothing to remove, `1` removals pending (`-n`), `2` conflicts or errors.
@@ -159,6 +159,14 @@ belay unlink demo work
 - Rendered template targets cannot be adopted. A differing repo copy that is untracked, ignored, modified, or cannot be verified by Git is a conflict. Commit the repo changes first, or move the home copy aside yourself.
 - `--adopt --check` prints adopt actions with `>` and reports conflicts without changing anything. `belay diff --adopt` also shows these conflicts.
 - Adopting writes into the repo, so review and commit the result (`git status` in the repo shows the adopted files).
+
+## Backing up existing targets
+
+Use `belay --backup` instead of `--adopt` to keep the existing target without changing the repo. Belay moves a conflicting file, directory, or foreign symlink beside the target as `TARGET.belay-bak` (or `.belay-bak.1`, `.belay-bak.2`, and so on), then creates the link. It never overwrites an earlier backup. If linking fails, it restores the original; if another entry now occupies the original name, it leaves the original at the backup path and reports that path.
+
+- Preview the exact backup path with `belay -n --backup` or `belay diff --backup`. If the path becomes occupied before the move, the action fails without moving the target.
+- `--backup` only handles occupied link targets. It does not clear blocked parent directories, and it does nothing for a missing link source.
+- `--adopt` and `--backup` cannot be used together.
 
 ## Templates
 
@@ -197,7 +205,7 @@ email = "demo@example.com"
 
 `belay render TARGET|PACKAGE` prints what would deploy, writing nothing: a target path (`~/.gitconfig`) or a package name (every template it deploys), with `--diff` to compare against the generated file. `belay vars` lists the merged sets with values redacted; `--show` reveals them and `--json` prints either.
 
-`belay diff` is read-only like `render --diff`, but covers the whole plan: for relink, replace, adopt, and render actions it compares the current target with what the action would put there and prints a unified diff for every file whose content differs. Use it to review content changes before applying. Actions whose old and new contents match still get a header, and conflicts are reported as usual.
+`belay diff` is read-only like `render --diff`, but covers the whole plan: for relink, replace, adopt, backup, and render actions it compares the current target with what the action would put there and prints a unified diff for every file whose content differs. Use it to review content changes before applying. Actions whose old and new contents match still get a header, and conflicts are reported as usual.
 
 ## Usage
 
@@ -228,6 +236,7 @@ belay completion (zsh|bash|fish)
       --no-prune           do not remove stale links
       --adopt              adopt existing real files and directories into the
                            repo instead of conflicting
+      --backup             move conflicting link targets aside before linking
   -q, --quiet              only print changes and errors
       --json               print the deploy, unlink, render, or vars result as
                            JSON
@@ -242,7 +251,7 @@ With no positional names or `--with`, `belay` makes managed links match the curr
 
 Positional names or profile `packages` replace the default selection. Groups from `--with` or a profile’s `with` list are added whether the selection is default or explicit. For example, `belay -w work nvim` selects `nvim` and the `work` group, not the other default packages. Unknown names are errors. Use `belay -- unlink` to deploy a package named `unlink`.
 
-Output is one line per action: `+` create, `~` relink, migrate, or render, `>` adopt, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
+Output is one line per action: `+` create, `~` relink, migrate, or render, `>` adopt or back up, `-` remove, `!` conflict, `?` missing source (no-op). On a terminal the markers are colored (green create, yellow relink, cyan adopt or back up, magenta remove, red conflict, dim missing) and the detail in parentheses is dimmed; `--color always` or `never` overrides the detection, and `NO_COLOR` or `TERM=dumb` disables auto color.
 
 Exit codes: `0` ok or in sync, `1` changes pending (`--check`), `2` conflicts or errors. See below for `status` and `doctor`.
 
@@ -259,7 +268,7 @@ Use `belay --check --json` to preview changes without writing files, or `belay -
 }
 ```
 
-`mode` is `check` or `apply`. `actions` is the ordered plan in both modes, not a list of successful operations. Each action has a `type` (`create`, `relink`, `migrate`, `replace`, `adopt`, `prune`, `unlink`, `rmdir`, `conflict`, or `missing`), an absolute `target`, an absolute `source` when applicable, and a human-readable `detail`. An inapplicable source or detail is an empty string.
+`mode` is `check` or `apply`. `actions` is the ordered plan in both modes, not a list of successful operations. Each action has a `type` (`create`, `relink`, `migrate`, `replace`, `adopt`, `backup`, `prune`, `unlink`, `rmdir`, `conflict`, or `missing`), an absolute `target`, an absolute `source` when applicable, and a human-readable `detail`. An inapplicable source or detail is an empty string. A `backup` action also has a `backup` field giving the absolute backup path.
 
 `belay render --json` prints an array of rendered templates (`target`, `source`, `generated`, `package`, `content`) and `belay vars --json` prints the merged sets as an object of set name to key/value; both are separate shapes from the deploy report above, and vars values are redacted unless `--show`.
 

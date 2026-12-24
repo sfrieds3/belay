@@ -69,6 +69,7 @@ Flags:
       --no-prune           do not remove stale links
       --adopt              adopt existing real files and directories into the
                            repo instead of conflicting
+      --backup             move conflicting link targets aside before linking
   -q, --quiet              only print changes and errors
       --json               print the deploy, unlink, render, or vars result as
                            JSON
@@ -85,7 +86,7 @@ Status reports installed links and deployment issues without changing files.
 Doctor reports layout problems across all packages and groups without writing.
 Unlink removes links for explicitly named packages or groups. The profile can
 scope repos but does not select packages or groups. Unlink does not accept
---with, --adopt, or --no-prune; use -n to preview removals.
+--with, --adopt, --backup, or --no-prune; use -n to preview removals.
 Add moves one file or directory from home into a package (dot- renamed) and
 links it; see belay add --help.
 Render prints what a template (.tmpl entry) deploys, addressed by target path
@@ -144,6 +145,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		check       bool
 		noPrune     bool
 		adopt       bool
+		backup      bool
 		quiet       bool
 		jsonOutput  bool
 		namesOnly   bool
@@ -158,6 +160,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fs.Var(&with, "with", "deploy an optional group")
 		fs.BoolVar(&noPrune, "no-prune", false, "skip pruning")
 		fs.BoolVar(&adopt, "adopt", false, "adopt existing targets into the repo")
+	}
+	if command == "" || command == "diff" {
+		fs.BoolVar(&backup, "backup", false, "move conflicting link targets aside before linking")
 	}
 	fs.StringVar(&profile, "p", "", "active profile")
 	fs.StringVar(&profile, "profile", "", "active profile")
@@ -195,6 +200,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if jsonOutput && (command == "status" || command == "diff" || namesOnly || showVer) {
 		fmt.Fprintln(stderr, "belay: --json is only for deploy or unlink, not status, diff, --names, or --version")
+		return 2
+	}
+	if adopt && backup {
+		fmt.Fprintln(stderr, "belay: --adopt and --backup are mutually exclusive")
 		return 2
 	}
 	if showVer {
@@ -288,7 +297,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	opts := plan.Options{
 		Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars,
-		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt,
+		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Backup: backup,
 		// A missing inherited profile must not turn defaults into a new selection.
 		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),
 	}
@@ -437,7 +446,7 @@ func formatAction(a plan.Action, home string, p painter) string {
 		symbol = "+"
 	case plan.Relink, plan.Migrate, plan.Replace, plan.Render:
 		symbol = "~"
-	case plan.Adopt:
+	case plan.Adopt, plan.Backup:
 		symbol = ">"
 	case plan.Prune, plan.UnlinkLink, plan.RemoveDir:
 		symbol = "-"

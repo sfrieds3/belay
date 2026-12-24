@@ -12,14 +12,14 @@ func TestCompletionScripts(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("completion %s = %d, want 0 (stderr=%q)", shell, code, stderr)
 		}
-		jsonFlag := "--json"
+		jsonFlag, backupFlag := "--json", "--backup"
 		if shell == "fish" {
-			jsonFlag = "-l json"
+			jsonFlag, backupFlag = "-l json", "-l backup"
 		}
 		if !strings.Contains(out, jsonFlag) {
 			t.Errorf("completion %s missing --json", shell)
 		}
-		for _, want := range []string{"belay --names", "belay unlink --names", "status", "doctor"} {
+		for _, want := range []string{backupFlag, "belay --names", "belay unlink --names", "status", "doctor"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("completion %s missing %q", shell, want)
 			}

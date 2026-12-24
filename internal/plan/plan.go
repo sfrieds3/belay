@@ -27,6 +27,8 @@ const (
 	// Adopt moves an existing real file or directory into the link source,
 	// then creates the link.
 	Adopt ActionType = "adopt"
+	// Backup moves an occupied target aside before creating the link.
+	Backup ActionType = "backup"
 	// Prune removes one of our symlinks that is dangling or no longer planned.
 	Prune ActionType = "prune"
 	// UnlinkLink removes a selected package or group symlink.
@@ -63,6 +65,8 @@ type Action struct {
 	// Mode is the permission bits of a directory a Create or Migrate makes;
 	// zero means the default.
 	Mode fs.FileMode
+	// BackupPath is the destination of the displaced entry for a Backup action.
+	BackupPath string
 	// RenderFailed distinguishes a failed render from a placement conflict.
 	RenderFailed bool
 	// Files is a Render action's desired directory content, keyed by path
@@ -73,7 +77,7 @@ type Action struct {
 // Changed reports whether applying the action modifies the filesystem.
 func (a Action) Changed() bool {
 	switch a.Type {
-	case Create, Relink, Migrate, Replace, Adopt, Prune, UnlinkLink, RemoveDir, Render:
+	case Create, Relink, Migrate, Replace, Adopt, Backup, Prune, UnlinkLink, RemoveDir, Render:
 		return true
 	}
 	return false
@@ -102,6 +106,8 @@ type Options struct {
 	// Adopt moves existing real files and directories into their link
 	// sources instead of reporting a conflict.
 	Adopt bool
+	// Backup preserves conflicting link targets beside their original paths.
+	Backup bool
 	// Pending is a real target about to be added to the repo: the plan reads
 	// its source as already holding the target's contents and adopts the
 	// target (and any real entries below it) instead of conflicting.
@@ -194,6 +200,9 @@ func deployment(opts Options) (*planner, []Action, error) {
 // newPlanner builds the layout and selection. lenient lets selected claimants
 // of one contested target coexist, for removal-only and read-only checks.
 func newPlanner(opts Options, lenient bool) (*planner, error) {
+	if opts.Adopt && opts.Backup {
+		return nil, fmt.Errorf("--adopt and --backup are mutually exclusive")
+	}
 	if len(opts.Repos) == 0 {
 		return nil, fmt.Errorf("at least one repo is required")
 	}
@@ -256,6 +265,7 @@ func plannerFor(l *layout, selected map[owner]bool, opts Options, lenient bool) 
 		replacing:       map[string]bool{},
 		adopting:        map[string]bool{},
 		adopt:           opts.Adopt,
+		backup:          opts.Backup,
 		noPrune:         opts.NoPrune,
 		pending:         opts.Pending,
 		skipPrune:       map[string]bool{},
@@ -273,6 +283,7 @@ type planner struct {
 	replacing map[string]bool
 	adopting  map[string]bool
 	adopt     bool
+	backup    bool
 	noPrune   bool
 	pending   *Pending
 	skipPrune map[string]bool
@@ -384,7 +395,7 @@ func (p *planner) placementActions() ([]Action, error) {
 		}
 		if a != nil {
 			switch a.Type {
-			case Replace:
+			case Replace, Backup:
 				p.replacing[a.Target] = true
 			case Adopt:
 				if err := CheckAdoption(a.Target, a.Source, p.l.ownership.owns); err != nil {
@@ -441,7 +452,7 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		return p.linkChange(link, resolved)
+		return p.linkChange(link, info, resolved)
 	}
 	if p.pending != nil && pathWithin(target, p.pending.Target) {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
@@ -459,12 +470,12 @@ func (p *planner) linkAction(link linkEntry) (*Action, error) {
 				return p.adoptDirectory(target, source)
 			}
 		}
-		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
+		return p.backupConflict(link, info, "target is a real directory; move it aside")
 	}
 	if p.adopt {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
-	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
+	return p.backupConflict(link, info, "target exists and is not a symlink")
 }
 
 // configLinkAction plans one explicit link. Machine-wide entries do not
@@ -494,27 +505,27 @@ func (p *planner) configLinkAction(link linkEntry) (*Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		return p.linkChange(link, resolved)
+		return p.linkChange(link, info, resolved)
 	}
 	if info.IsDir() {
 		if !local && p.adopt && sourceInfo.IsDir() {
 			return p.adoptDirectory(target, source)
 		}
-		return &Action{Type: Conflict, Target: target, Detail: "target is a real directory; move it aside"}, nil
+		return p.backupConflict(link, info, "target is a real directory; move it aside")
 	}
 	if !local && p.adopt && !sourceInfo.IsDir() {
 		return &Action{Type: Adopt, Target: target, Source: source, Detail: "move target into source"}, nil
 	}
-	return &Action{Type: Conflict, Target: target, Detail: "target exists and is not a symlink"}, nil
+	return p.backupConflict(link, info, "target exists and is not a symlink")
 }
 
 // A narrowing can repair selected links, but cannot take over a link known
 // to belong to a different, unselected package or group.
-func (p *planner) linkChange(link linkEntry, dest string) (*Action, error) {
+func (p *planner) linkChange(link linkEntry, info fs.FileInfo, dest string) (*Action, error) {
 	target, source := link.target, link.source
 	o, ours := p.l.ownership.linkOwner(target, dest)
 	if !ours {
-		return &Action{Type: Conflict, Target: target, Detail: "symlink not managed by belay: " + dest}, nil
+		return p.backupConflict(link, info, "symlink not managed by belay: "+dest)
 	}
 	if sameDestination(dest, source) {
 		return nil, nil
