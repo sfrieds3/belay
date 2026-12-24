@@ -499,7 +499,7 @@ func TestConfigLinkMissingSourceCheck(t *testing.T) {
 func TestAdoptCheck(t *testing.T) {
 	repo, home := setupCLI(t)
 	target := filepath.Join(home, ".config", "nvim")
-	write(t, filepath.Join(target, "init.lua"), "home")
+	write(t, filepath.Join(target, "home.lua"), "home")
 	source := filepath.Join(repo, "nvim", "dot-config", "nvim", "init.lua")
 
 	code, out, _ := exec(t, "-C", repo, "--home", home, "--check", "--adopt")
@@ -513,10 +513,33 @@ func TestAdoptCheck(t *testing.T) {
 	if info, err := os.Lstat(target); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		t.Fatalf("target changed by --check: %v %v", info, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(target, "init.lua")); err != nil || string(data) != "home" {
+	if data, err := os.ReadFile(filepath.Join(target, "home.lua")); err != nil || string(data) != "home" {
 		t.Fatalf("target content changed by --check: %q %v", data, err)
 	}
 	if data, err := os.ReadFile(source); err != nil || string(data) != "vim" {
 		t.Fatalf("repo source changed by --check: %q %v", data, err)
+	}
+}
+
+func TestAdoptSafetyPreview(t *testing.T) {
+	for _, tc := range []struct{ name, file, detail string }{
+		{"template", "demo/dot-demo.tmpl", "template"},
+		{"unversioned", "demo/dot-demo", "dot-demo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, home := setupCLI(t)
+			write(t, filepath.Join(repo, tc.file), "repo")
+			target := filepath.Join(home, ".demo")
+			write(t, target, "home")
+			for _, flags := range [][]string{{"-n"}, {"diff"}} {
+				code, out, stderr := exec(t, append(flags, "-C", repo, "--home", home, "--adopt", "demo")...)
+				if code != 2 || !strings.Contains(out, "! ~/.demo") || !strings.Contains(out, tc.detail) {
+					t.Errorf("%v: exit %d, stdout %q, stderr %q", flags, code, out, stderr)
+				}
+			}
+			if got := readFile(t, target); got != "home" {
+				t.Fatalf("home content changed: %q", got)
+			}
+		})
 	}
 }

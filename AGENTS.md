@@ -21,7 +21,9 @@ them, and `cmd/belay` is the CLI.
 - A link into a repo in the run is ours only when its destination is deployable
   or dangling. Resolve repo and destination aliases without following the target
   symlink itself. External sources are owned only at exact configured targets.
-  Never take over a real file/directory or a foreign symlink; report a conflict.
+  Never take over a real file/directory or a foreign symlink; report a conflict
+  unless an explicit override applies. `--adopt` never moves data into template
+  output or replaces differing repo content that is not clean and committed.
 - Folding is computed across every package of every repo in the run, selected
   or not, so a subset run (`belay nvim`) produces the same layout as a full run
   of the same repo set. Different repo sets can fold differently.

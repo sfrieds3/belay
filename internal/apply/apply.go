@@ -201,19 +201,19 @@ func replace(a plan.Action, roots []string, p *plan.Plan) error {
 // adopt moves a real target into its source, then links the target to it. A
 // missing source is created by moving the target there whole. A file target replaces the source file; a directory target is merged into the
 // source directory, where the target's version wins on a name collision (the
-// repo copy is versioned and recoverable, the home copy is not). Symlinks are
+// preflight verified the repo copy is recoverable). Top-level symlinks are
 // never adopted, and our own links inside a directory target are dropped
 // rather than merged: moving them into the repo would overwrite the very files
 // they point at.
 func adopt(target, source string, roots []string, p *plan.Plan) error {
+	if err := plan.CheckAdoption(target, source, p.OwnsLink); err != nil {
+		return err
+	}
 	info, err := os.Lstat(target)
 	if err != nil {
 		return err
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("refusing to adopt a symlink")
-	}
-	sourceInfo, err := os.Lstat(source)
+	_, err = os.Lstat(source)
 	if os.IsNotExist(err) {
 		// Nothing in the repo yet (belay add): the target moves in whole.
 		if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
@@ -231,12 +231,6 @@ func adopt(target, source string, roots []string, p *plan.Plan) error {
 		if err := p.CheckAdopt(target); err != nil {
 			return err
 		}
-		if !sourceInfo.IsDir() || sourceInfo.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to adopt directory into non-directory %s", source)
-		}
-		if err := checkMerge(target, source, p); err != nil {
-			return err
-		}
 		if err := merge(target, source, p); err != nil {
 			return err
 		}
@@ -244,9 +238,6 @@ func adopt(target, source string, roots []string, p *plan.Plan) error {
 			return err
 		}
 	} else {
-		if sourceInfo.IsDir() {
-			return fmt.Errorf("refusing to adopt file into directory %s", source)
-		}
 		if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
 			return err
 		}
@@ -255,44 +246,6 @@ func adopt(target, source string, roots []string, p *plan.Plan) error {
 		}
 	}
 	return link(target, source, roots)
-}
-
-// checkMerge validates that adopting from into to would not mix a file and a
-// directory at the same path, before anything is moved. Our own links are
-// skipped, as merge drops them.
-func checkMerge(from, to string, p *plan.Plan) error {
-	entries, err := os.ReadDir(from)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		src, dst := filepath.Join(from, e.Name()), filepath.Join(to, e.Name())
-		if own, err := ownLink(src, p); err != nil {
-			return err
-		} else if own {
-			continue
-		}
-		si, err := os.Lstat(src)
-		if err != nil {
-			return err
-		}
-		di, err := os.Lstat(dst)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return err
-		}
-		if si.IsDir() != di.IsDir() {
-			return fmt.Errorf("refusing to adopt: %s is a %s but %s is a %s", src, entryKind(si), dst, entryKind(di))
-		}
-		if si.IsDir() && si.Mode()&os.ModeSymlink == 0 {
-			if err := checkMerge(src, dst, p); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // merge moves every entry of from into to, recursing where both are real
@@ -335,18 +288,6 @@ func ownLink(path string, p *plan.Plan) (bool, error) {
 	}
 	dest, err := plan.ReadLinkDestination(path)
 	return err == nil && p.OwnsLink(path, dest), err
-}
-
-// entryKind names a file type for error messages.
-func entryKind(info fs.FileInfo) string {
-	switch {
-	case info.IsDir():
-		return "directory"
-	case info.Mode()&os.ModeSymlink != 0:
-		return "symlink"
-	default:
-		return "file"
-	}
 }
 
 // checkLink checks ownership again before replacing or removing a link.

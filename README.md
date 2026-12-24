@@ -155,8 +155,9 @@ belay unlink demo work
 `belay --adopt` turns a conflict into a migration: when a planned link target already exists as a real file or directory, belay moves it into the repo at the link's source path and then creates the link. This is stow's `--adopt`, useful for bringing a machine's existing config under management.
 
 - Only real files and directories are adopted. Symlinks are never adopted: belay's own links are relinked or migrated as usual, and foreign symlinks stay conflicts.
-- A file target replaces the source file. A whole-directory link target is merged into the source directory, and on a name collision the target's version wins: the home copy replaces the repo copy, because the repo copy is versioned and recoverable while the home copy is not. Repo-only files are kept. Belay's own links inside the target (symlinks into a repo of the run, for example left behind when a shared directory stops being shared) are dropped, not merged, so they never overwrite the repo files they point at. A type mismatch (a file where the repo has a directory) aborts before anything moves.
-- `--adopt --check` prints the adopt actions with `>` and changes nothing.
+- A file target replaces the source file. A whole-directory link target is merged into the source directory, and on a name collision the target's version wins: the home copy replaces the repo copy only if they are identical or Git can verify the repo copy is clean and committed. Repo-only files are kept. Belay's own links inside the target (symlinks into a repo of the run, for example left behind when a shared directory stops being shared) are dropped, not merged, so they never overwrite the repo files they point at. A type mismatch (a file where the repo has a directory) aborts before anything moves.
+- Rendered template targets cannot be adopted. A differing repo copy that is untracked, ignored, modified, or cannot be verified by Git is a conflict. Commit the repo changes first, or move the home copy aside yourself.
+- `--adopt --check` prints adopt actions with `>` and reports conflicts without changing anything. `belay diff --adopt` also shows these conflicts.
 - Adopting writes into the repo, so review and commit the result (`git status` in the repo shows the adopted files).
 
 ## Templates

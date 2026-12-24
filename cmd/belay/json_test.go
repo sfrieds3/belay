@@ -72,16 +72,16 @@ func TestJSONConflictsAndMissingSources(t *testing.T) {
 	}
 }
 
-func TestJSONApplyErrors(t *testing.T) {
+func TestJSONAdoptConflict(t *testing.T) {
 	repo, home := setupCLI(t)
 	// A directory at the home copy of init.lua conflicts with the repo
-	// file during the adopt merge (not during planning).
+	// file, so planning reports a conflict.
 	target := filepath.Join(home, ".config", "nvim")
 	write(t, filepath.Join(target, "init.lua", "keep"), "keep")
 	code, out, stderr := exec(t, "-C", repo, "--home", home, "--json", "--adopt", "nvim")
 	report := decodeReport(t, 2, code, out, stderr)
-	if report.Summary != (jsonSummary{Changes: 1, Errors: 1}) || len(report.Errors) != 1 || !strings.Contains(report.Errors[0], "adopt "+target+":") {
-		t.Fatalf("unexpected apply error report: %s", out)
+	if report.Summary != (jsonSummary{Conflicts: 1}) || len(report.Actions) != 1 || report.Actions[0].Target != target || !strings.Contains(report.Actions[0].Detail, "mismatch") {
+		t.Fatalf("unexpected conflict report: %s", out)
 	}
 }
 
