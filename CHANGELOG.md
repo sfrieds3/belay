@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/sfrieds3/belay/compare/v0.16.0...v0.17.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** the when.hostname, profile packages, profile repos, local [profiles.NAME] and local repo settings are removed, and belay now stops on them and names the replacement. When moving repo to repos, note that repos takes precedence over a .belay/config.toml found by walking up, which repo did not.
+
+### Features
+
+* **config:** remove the deprecated selection settings ([#98](https://github.com/sfrieds3/belay/issues/98)) ([7a79498](https://github.com/sfrieds3/belay/commit/7a794988666ea5405161f12e63656fa1291c3983))
+* **hooks:** run per-package commands after deploying ([#74](https://github.com/sfrieds3/belay/issues/74)) ([976efd5](https://github.com/sfrieds3/belay/commit/976efd5dab862b4ede8e0d81df63712b7ae9434f))
+
+
+### Bug Fixes
+
+* **plan:** keep a real directory when its files can be linked individually ([#105](https://github.com/sfrieds3/belay/issues/105)) ([ed0dec4](https://github.com/sfrieds3/belay/commit/ed0dec469854f1cbf70dbc46caefed82572aba88))
+
 ## [0.16.0](https://github.com/sfrieds3/belay/compare/v0.15.1...v0.16.0) (2026-12-24)
 
 
