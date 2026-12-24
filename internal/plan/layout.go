@@ -112,7 +112,8 @@ func groupLinksOwner(group string) string { return "optional." + group }
 // discover finds top-level packages and packages one level down in groups.
 // An optional entry with no explicit dir and no nested packages can name a
 // top-level package directly. Group directories need not exist.
-func discover(fsys *overlay, repo string, groups map[string]manifest.Group, report func(error)) ([]Package, error) {
+func discover(fsys *overlay, repo string, cfg *manifest.Config, report func(error)) ([]Package, error) {
+	groups := cfg.Optional
 	groupNames := make([]string, 0, len(groups))
 	groupDirs := map[string]bool{}
 	for name := range groups {
@@ -162,7 +163,12 @@ func discover(fsys *overlay, repo string, groups map[string]manifest.Group, repo
 			if group == "" && groupDirs[dir] {
 				continue
 			}
-			ok, err := hasDotEntry(fsys, dir)
+			// An included entry of a same-named top-level package is content,
+			// not a nested package.
+			if group != "" && groups[group].Dir == "" && slices.Contains(cfg.Include[group], e.Name()) {
+				continue
+			}
+			ok, err := hasDeployEntry(fsys, dir, cfg.Include[e.Name()])
 			if err != nil {
 				if stopOnError(report, err) {
 					return err
@@ -202,17 +208,30 @@ func machineHostname() string {
 	return name
 }
 
-func hasDotEntry(fsys *overlay, dir string) (bool, error) {
+func hasDeployEntry(fsys *overlay, dir string, include []string) (bool, error) {
 	entries, err := fsys.readDir(dir)
 	if err != nil {
 		return false, err
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "dot-") {
+		if deploys(e.Name(), include) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// deploys reports whether a package's top-level entry deploys: dot-* always
+// does, anything else only when its deploy name is included.
+func deploys(name string, include []string) bool {
+	return strings.HasPrefix(name, "dot-") || slices.Contains(include, deployName(name))
+}
+
+// deployName strips the .tmpl suffix and ## selector without validating them,
+// so a malformed included entry is still read and reported.
+func deployName(name string) string {
+	base, _, _ := strings.Cut(strings.TrimSuffix(name, templateSuffix), altSuffix)
+	return base
 }
 
 // mapName applies Stow --dotfiles renaming: dot-foo becomes .foo, anything
@@ -704,6 +723,9 @@ func buildLayout(opts Options, report func(error)) (*layout, error) {
 			return nil, err
 		}
 	}
+	if err := l.checkIncluded(opts.LocalInclude); err != nil {
+		return nil, err
+	}
 	if err := l.addConfigLinks(localLinksOwner, opts.LocalLinks); err != nil {
 		return nil, err
 	}
@@ -726,7 +748,7 @@ func buildLayout(opts Options, report func(error)) (*layout, error) {
 
 func (l *layout) addRepo(ri int, root string) error {
 	cfg := l.cfgs[ri]
-	pkgs, err := discover(l.fs, root, cfg.Optional, l.repoReporter(root))
+	pkgs, err := discover(l.fs, root, cfg, l.repoReporter(root))
 	if err != nil {
 		err = fmt.Errorf("%s: %w", Abbrev(root, l.home), err)
 		if l.stop(err) {
@@ -742,7 +764,7 @@ func (l *layout) addRepo(ri int, root string) error {
 	}
 	for _, pkg := range pkgs {
 		if err := l.walkChildren(ri, pkg.Name, pkg.Dir, l.home, func(name string) bool {
-			return strings.HasPrefix(name, "dot-")
+			return deploys(name, cfg.Include[pkg.Name])
 		}); l.stop(err) {
 			return err
 		}
@@ -758,6 +780,43 @@ func (l *layout) addRepo(ri int, root string) error {
 	for _, name := range names {
 		if err := l.addConfigLinks(owner{repo: ri, name: groupLinksOwner(name)}, cfg.Optional[name].Links); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// checkIncluded rejects include entries that match nothing. Like shared, a
+// match in any repo of the run counts, so local config can cover several.
+// Entries in unmatched may match nothing.
+func (l *layout) checkIncluded(unmatched map[string][]string) error {
+	type entry struct{ pkg, name string }
+	found := map[entry]bool{}
+	for _, pkg := range l.pkgs {
+		if len(l.cfgs[pkg.Repo].Include[pkg.Name]) == 0 {
+			continue
+		}
+		children, err := l.fs.readDir(pkg.Dir)
+		if err != nil {
+			if l.stop(err) {
+				return err
+			}
+			continue
+		}
+		for _, c := range children {
+			found[entry{pkg.Name, deployName(c.Name())}] = true
+		}
+	}
+	for ri, cfg := range l.cfgs {
+		for _, pkg := range slices.Sorted(maps.Keys(cfg.Include)) {
+			for _, name := range cfg.Include[pkg] {
+				if found[entry{pkg, name}] || slices.Contains(unmatched[pkg], name) {
+					continue
+				}
+				err := fmt.Errorf("%s: include entry %q of package %q matches nothing", l.configLabel(ri), name, pkg)
+				if l.stop(err) {
+					return err
+				}
+			}
 		}
 	}
 	return nil

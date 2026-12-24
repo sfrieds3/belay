@@ -47,11 +47,12 @@ Exit codes:
 Usage:
   belay add [flags] PATH PACKAGE
 
-PATH must be inside home and start with a dot entry (~/.foo, ~/.config/foo).
-It moves to PACKAGE/dot-foo or PACKAGE/dot-config/foo, creating the package if
-needed, and the package is then deployed (like belay PACKAGE, without pruning).
-Nothing moves if that plan has a conflict. Without -C it adds to the repo that
-has PACKAGE, else the only repo of the run.
+PATH must be inside home and start with a dot entry (~/.foo, ~/.config/foo) or
+a name PACKAGE lists under [include]. It moves to PACKAGE/dot-foo or
+PACKAGE/dot-config/foo (included names stay as they are), creating the package
+if needed. The package is then deployed, like belay PACKAGE. Nothing moves if
+that plan has a conflict. Without -C it adds to the repo that has PACKAGE, else
+the only repo of the run.
 
 Exit codes:
   0  added

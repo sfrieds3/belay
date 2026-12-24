@@ -99,6 +99,9 @@ type Options struct {
 	// LocalShared keeps matching machine-wide shared entries on explicit repo
 	// runs. Unmatched entries may refer to repos not included in the run.
 	LocalShared []string
+	// LocalInclude lists machine-wide include entries that may match nothing on
+	// explicit repo runs. They are already merged into each repo's config.
+	LocalInclude map[string][]string
 	// With and Packages are command-line selections applied to every repo.
 	// Packages overrides any per-repo profile packages.
 	With     []string
@@ -159,7 +162,7 @@ func Names(repo string, cfg *manifest.Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkgs, err := discover(nil, repo, cfg.Optional, nil)
+	pkgs, err := discover(nil, repo, cfg, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +183,7 @@ func Discover(repo string, cfg *manifest.Config) ([]Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	return discover(nil, repo, cfg.Optional, nil)
+	return discover(nil, repo, cfg, nil)
 }
 
 // Build computes the plan for the selected packages of every repo.

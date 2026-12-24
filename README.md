@@ -13,7 +13,7 @@ Why: no manifest of every link, no folding surprises, scoped pruning, relative s
 
 ## Packages
 
-A package is a top-level directory (not hidden) that contains at least one `dot-*` entry. Only those top-level `dot-*` entries deploy; everything else at the package root (`README.md`, tests, `.gitignore`, markers) is ignored.
+A package is a top-level directory (not hidden) that contains at least one `dot-*` entry. Only those top-level `dot-*` entries deploy; everything else at the package root (`README.md`, tests, `.gitignore`, markers) is ignored unless you [include](#non-dot-entries) it.
 
 ```
 demo/
@@ -34,6 +34,19 @@ A `##` selector picks one variant per machine, and the selector is stripped befo
 An optional group (`[optional.NAME]`) can hold packages one level down or select a single top-level package. Optional packages count when deciding which directories are shared, but only deploy when selected by a profile, selected explicitly (by name or `--with`), or enabled by an OS condition.
 
 Package names cannot be `links` or start with `optional.`; those names are reserved for config links. An optional group cannot be named `all`, which selects every group in `--with all`.
+
+### Non-dot entries
+
+To deploy something like `~/bin` from a package, list it under `[include]` by package name:
+
+```toml
+[include]
+demo = ["bin", "Library"]   # demo/bin -> ~/bin, demo/Library -> ~/Library
+```
+
+Entries are exact names at the package root: no paths, globs, or hidden names. Name what deploys, so `bin` also matches `bin##os.darwin` and `notes` matches `notes.tmpl`. Included entries then follow every rule dot entries do, including folding, `dot-` renaming inside them, and `skip`. A directory with only included entries is a package. An entry that matches nothing in any repo of the run is an error, except that `-C` ignores unmatched entries from the local config. If you stop including a name, belay no longer manages its link: `belay status` lists it as foreign, and you remove it yourself.
+
+Belay always keeps `~/Library` real and links inside it. Another directory that already exists in `$HOME`, such as `~/bin`, conflicts with a whole-directory link, so mark it shared (`shared = ["~/bin"]`) to link inside it.
 
 ## Getting started
 
@@ -69,6 +82,7 @@ Many programs write their own files, credentials included, into the fixed parent
 ```toml
 shared = ["ssh", "~/.config/demo"]
 skip = ["*.swp"]        # extra junk patterns
+include = { demo = ["bin"] }  # deploy demo/bin as ~/bin
 
 [optional.work]        # a group of packages
 dir = "personal"       # repo-relative, default the group name
@@ -83,7 +97,7 @@ Use `when = { os = "darwin" }` for an optional group that should deploy automati
 
 Unknown keys are errors. A `shared` entry must match a package or planned target directory, except that `-C` ignores unmatched top-level `shared` entries from the local config. Built-in junk (`__pycache__/`, `*.pyc`, `.DS_Store`, `.belay-shared`) is always skipped inside deployed trees.
 
-A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection). For example:
+A local config at `$XDG_CONFIG_HOME/belay/config.toml` (falling back to `$HOME/.config/belay/config.toml`, on every platform) merges on top of each repo config: `shared` and `skip` concatenate, `include` lists concatenate per package, `[optional.NAME]` merges per name with the local `dir` winning and a local `when` replacing the whole condition (`when = {}` disables auto-selection). For example:
 
 ```toml
 repos = ["~/dotfiles", "~/code/work-dotfiles"]  # repos to run by default
@@ -155,7 +169,7 @@ belay add -n ~/.config/demo demo   # preview: prints the plan, moves nothing
 belay add ~/.config/demo demo
 ```
 
-- PATH must be a real file or directory inside home whose first component is a dot entry, reached without symlinks. It must not already exist in the package (use `--adopt` to merge into an existing source), and a directory must not contain belay's links, relative symlinks pointing out of it (they would dangle after the move), or `dot-` names.
+- PATH must be a real file or directory inside home whose first component is a dot entry or a name PACKAGE [includes](#non-dot-entries), reached without symlinks. It must not already exist in the package (use `--adopt` to merge into an existing source), and a directory must not contain belay's links, relative symlinks pointing out of it (they would dangle after the move), or `dot-` names.
 - PACKAGE is created as a top-level directory when no repo has it. With several repos, an existing package picks its repo; a new one needs `-C`.
 - The move is planned before it happens: the package is deployed like `belay PACKAGE` (without pruning), and if that plan has any conflict nothing moves. A new lone package under `~/.config` needs nothing extra, because `~/.config` is always real. For other parents, such as a lone package under an existing `~/.demo`, belay would link the parent whole; add `shared = ["~/.demo"]` to the repo config and retry.
 - Flags: `-C`, `--home`, `-p`, `--local-config`, `--no-local`, `-n`, `-q`, and `--color`, as for a normal run. They may follow PATH and PACKAGE.

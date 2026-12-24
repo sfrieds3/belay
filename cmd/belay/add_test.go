@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,5 +246,39 @@ func TestAddDoesNotTakeOverMachineWideLinkTarget(t *testing.T) {
 	}
 	if got := readFile(t, target); got != "keep" {
 		t.Errorf("target contents changed: %q", got)
+	}
+}
+
+func TestAddIncludedNonDotPath(t *testing.T) {
+	repo, home := setupCLI(t)
+	write(t, filepath.Join(home, "bin/tool"), "x")
+	write(t, filepath.Join(repo, ".belay/config.toml"), "include = { demo = [\"bin\"] }\n")
+
+	code, out, errOut := exec(t, "add", "-C", repo, "--home", home, filepath.Join(home, "bin"), "demo")
+	if code != 0 {
+		t.Fatalf("code = %d\n%s%s", code, out, errOut)
+	}
+	if !isLink(filepath.Join(home, "bin")) || readFile(t, filepath.Join(repo, "demo/bin/tool")) != "x" {
+		t.Fatalf("bin was not added and linked:\n%s", out)
+	}
+}
+
+func TestLocalIncludeOnOtherRepo(t *testing.T) {
+	repo, home := setupCLI(t)
+	other := filepath.Join(filepath.Dir(repo), "other")
+	write(t, filepath.Join(repo, "demo", "bin", "tool"), "x")
+	write(t, filepath.Join(other, "example", "dot-rc"), "x")
+	localConfig(t, fmt.Sprintf("repos = [%q]\ninclude = { demo = [\"bin\"] }\n", repo))
+
+	if code, out, stderr := exec(t, "-C", repo, "--home", home, "-n"); code != 1 || !strings.Contains(out, "+ ~/bin ") {
+		t.Fatalf("matching repo = %d %q %q", code, out, stderr)
+	}
+	if code, out, stderr := exec(t, "-C", other, "--home", home, "-n"); code != 1 || !strings.Contains(out, "+ ~/.rc ") {
+		t.Fatalf("other repo = %d %q %q", code, out, stderr)
+	}
+	// Without -C an unmatched entry is still a mistake.
+	localConfig(t, fmt.Sprintf("repos = [%q]\ninclude = { demo = [\"bin\"] }\n", other))
+	if code, _, stderr := exec(t, "--home", home, "-n"); code != 2 || !strings.Contains(stderr, "matches nothing") {
+		t.Fatalf("unmatched without -C = %d %q", code, stderr)
 	}
 }

@@ -64,7 +64,7 @@ func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report f
 		return true
 	}
 	if len(runs) > 0 || len(localLinks(local)) > 0 {
-		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(opts.dirs, local), Vars: vars}, report)
+		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(opts.dirs, local), LocalInclude: explicitRepoInclude(opts.dirs, local), Vars: vars}, report)
 		reportLayout(layout, home, opts.noForeign, report)
 	}
 	return true

@@ -57,12 +57,14 @@ func (l *layout) checkTemplates() {
 }
 
 // Search for package-shaped output even when its optional group was removed
-// from config. Do not descend into deployed dot-* trees, hidden directories,
+// from config. Do not descend into deployed trees, hidden directories,
 // or symlinked directories. A known package's output isn't orphaned.
 func (l *layout) checkOrphanedGenerated() {
 	known := map[string]bool{}
+	include := map[string][]string{}
 	for _, pkg := range l.pkgs {
 		known[pkg.Dir] = true
+		include[pkg.Dir] = l.cfgs[pkg.Repo].Include[pkg.Name]
 	}
 	for _, root := range l.repos {
 		// The repo root itself may have been supplied as a symlink.
@@ -75,7 +77,7 @@ func (l *layout) checkOrphanedGenerated() {
 			if !d.IsDir() || path == base {
 				return nil
 			}
-			if strings.HasPrefix(d.Name(), ".") || known[filepath.Dir(path)] && strings.HasPrefix(d.Name(), "dot-") {
+			if strings.HasPrefix(d.Name(), ".") || known[filepath.Dir(path)] && deploys(d.Name(), include[filepath.Dir(path)]) {
 				return filepath.SkipDir
 			}
 			if !known[path] {

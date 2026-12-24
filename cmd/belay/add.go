@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sfrieds3/belay/internal/apply"
@@ -76,13 +77,17 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 	if err := checkAddable(target, home, roots); err != nil {
 		return fail(err.Error())
 	}
-	pkgDir, err := packageDir(runs, pkg)
+	pkgDir, cfg, err := packageDir(runs, pkg)
 	if err != nil {
 		return fail(err.Error())
 	}
 	rel, err := filepath.Rel(home, target)
 	if err != nil {
 		return fail(err.Error())
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	if !strings.HasPrefix(first, ".") && !slices.Contains(cfg.Include[pkg], first) {
+		return fail(fmt.Sprintf("%s: only dot entries in home, or names %s lists under [include], deploy from it (or use a [links] entry)", plan.Abbrev(target, home), pkg))
 	}
 	source := filepath.Join(pkgDir, dotRel(rel))
 	if _, err := os.Lstat(source); err == nil {
@@ -100,14 +105,15 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 		return fail(err.Error())
 	}
 	p, err := plan.Build(plan.Options{
-		Repos:       specs,
-		Home:        home,
-		LocalLinks:  localLinks(local),
-		LocalShared: explicitRepoShared(dirs, local),
-		Packages:    []string{pkg},
-		NoPrune:     true,
-		Pending:     &plan.Pending{Target: target, Source: source},
-		Vars:        vars,
+		Repos:        specs,
+		Home:         home,
+		LocalLinks:   localLinks(local),
+		LocalShared:  explicitRepoShared(dirs, local),
+		LocalInclude: explicitRepoInclude(dirs, local),
+		Packages:     []string{pkg},
+		NoPrune:      true,
+		Pending:      &plan.Pending{Target: target, Source: source},
+		Vars:         vars,
 	})
 	if err != nil {
 		return fail(err.Error())
@@ -168,11 +174,6 @@ func addTarget(path, home string) (string, error) {
 	abs = filepath.Clean(abs)
 	if abs == home || !strings.HasPrefix(abs, home+string(filepath.Separator)) {
 		return "", fmt.Errorf("%s is not inside home %s", abs, home)
-	}
-	rel := strings.TrimPrefix(abs, home+string(filepath.Separator))
-	first := strings.SplitN(rel, string(filepath.Separator), 2)[0]
-	if !strings.HasPrefix(first, ".") || first == "." || first == ".." {
-		return "", fmt.Errorf("%s: only dot entries in home deploy from a package (use a [links] entry for others)", plan.Abbrev(abs, home))
 	}
 	return abs, nil
 }
@@ -236,32 +237,34 @@ func checkAddable(target, home string, roots []string) error {
 }
 
 // packageDir finds the directory of pkg: the existing package in whichever
-// repo has it, else a new top-level directory in the only repo of the run.
-func packageDir(runs []repoRun, pkg string) (string, error) {
+// repo has it, else a new top-level directory in the only repo of the run. It
+// also returns that repo's config.
+func packageDir(runs []repoRun, pkg string) (string, *manifest.Config, error) {
 	var found []string
+	var cfg *manifest.Config
 	for _, r := range runs {
 		if _, ok := r.Config.Optional[pkg]; ok {
-			return "", fmt.Errorf("%q is an optional group, not a package", pkg)
+			return "", nil, fmt.Errorf("%q is an optional group, not a package", pkg)
 		}
 		pkgs, err := plan.Discover(r.Root, r.Config)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		for _, p := range pkgs {
 			if p.Name == pkg {
-				found = append(found, p.Dir)
+				found, cfg = append(found, p.Dir), r.Config
 			}
 		}
 	}
 	switch {
 	case len(found) == 1:
-		return found[0], nil
+		return found[0], cfg, nil
 	case len(found) > 1:
-		return "", fmt.Errorf("package %q is in more than one repo; pick one with -C", pkg)
+		return "", nil, fmt.Errorf("package %q is in more than one repo; pick one with -C", pkg)
 	case len(runs) == 1:
-		return filepath.Join(runs[0].Root, pkg), nil
+		return filepath.Join(runs[0].Root, pkg), runs[0].Config, nil
 	default:
-		return "", fmt.Errorf("package %q does not exist and the run has %d repos; pick one with -C", pkg, len(runs))
+		return "", nil, fmt.Errorf("package %q does not exist and the run has %d repos; pick one with -C", pkg, len(runs))
 	}
 }
 
