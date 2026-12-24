@@ -189,7 +189,7 @@ func TestLocalLinkScopeErrors(t *testing.T) {
 		want        string
 	}{
 		{"repo-relative machine link", "[links]", []string{"-C", repoA}, "must be absolute or ~/..."},
-		{"unscoped group link with multiple repos", "[optional.demo.links]", nil, "[optional.NAME.links] must be scoped"},
+		{"unscoped group link with multiple repos", "[optional.demo.links]", nil, "use top-level [links] in the local config"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			localConfig(t, fmt.Sprintf("repos = [%q, %q]\n%s\n'~/.tool' = 'pa/tool'\n", repoA, repoB, tc.links))
@@ -197,8 +197,8 @@ func TestLocalLinkScopeErrors(t *testing.T) {
 			if code != 2 || !strings.Contains(stderr, tc.want) {
 				t.Fatalf("scope error = %d %q", code, stderr)
 			}
-			if tc.links == "[links]" && strings.Contains(stderr, "[projects]") {
-				t.Fatalf("relative local source recommends deprecated configuration: %q", stderr)
+			if strings.Contains(stderr, "[projects]") {
+				t.Fatalf("error recommends deprecated configuration: %q", stderr)
 			}
 		})
 	}

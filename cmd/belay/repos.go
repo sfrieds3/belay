@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -282,6 +283,10 @@ func localLinks(c *manifest.Config) map[string]string {
 	}
 	return c.Links
 }
+
+// errGroupLinks rejects local group links that could belong to any of several
+// repos.
+var errGroupLinks = errors.New("local [optional.NAME.links] is ambiguous with multiple repos; use top-level [links] in the local config for machine-only links, or [optional.NAME.links] in .belay/config.toml for links that come with the group")
 
 // hasGroupLinks reports whether the unscoped config carries optional links.
 func hasGroupLinks(c *manifest.Config) bool {

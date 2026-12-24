@@ -48,7 +48,7 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 		return fail(err.Error())
 	}
 	if len(roots) > 1 && hasGroupLinks(local) {
-		return fail("local [optional.NAME.links] must be scoped per repo with [projects] when running multiple repos")
+		return fail(errGroupLinks.Error())
 	}
 	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
 	if err != nil {
