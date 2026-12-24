@@ -25,73 +25,6 @@ func onlyDeprecations(stderr string, count int) bool {
 	return true
 }
 
-func TestProfileDeprecations(t *testing.T) {
-	a, b, home := setupTwo(t)
-	repoConfig := "[profiles.demo]\nwith = []\n"
-	write(t, filepath.Join(a, ".belay/config.toml"), repoConfig)
-	localConfig(t, fmt.Sprintf("repos = [%q, %q]\nprofile = 'demo'\n", a, b))
-	base := []string{"--home", home, "--check", "--json", "--quiet"}
-	wantCode, wantOut, wantErr := exec(t, base...)
-	if wantCode != 1 || wantErr != "" {
-		t.Fatalf("canonical check = (%d, %q), want pending changes without warnings", wantCode, wantErr)
-	}
-
-	legacy := repoConfig + `packages = []
-[optional.demo]
-when = { hostname = 'box' }
-`
-	for _, root := range []string{a, b} {
-		write(t, filepath.Join(root, ".belay/config.toml"), legacy)
-	}
-	localConfig(t, fmt.Sprintf(`repo = %q
-repos = [%q, %q]
-profile = 'demo'
-[profiles.demo]
-repos = [%q, %q]
-[projects.%q.optional.demo]
-when = { hostname = 'box' }
-`, a, a, b, a, b, a))
-	code, out, stderr := exec(t, base...)
-	if code != wantCode || out != wantOut {
-		t.Fatalf("deprecations changed result: (%d, %q), want (%d, %q)", code, out, wantCode, wantOut)
-	}
-	for _, want := range []struct{ old, replacement string }{
-		{"when.hostname", `profile = "NAME"`},
-		{"profile packages", "with = ["},
-		{"profile repos", "top-level repos"},
-		{"local [profiles.NAME]", ".belay/config.toml"},
-		{"local repo key", "repos = ["},
-	} {
-		var matches []string
-		for _, line := range strings.Split(stderr, "\n") {
-			if strings.Contains(line, want.old+" is deprecated") {
-				matches = append(matches, line)
-			}
-		}
-		if len(matches) != 1 || !strings.Contains(matches[0], want.replacement) {
-			t.Errorf("want one warning for %s naming %s; got %q", want.old, want.replacement, stderr)
-		}
-	}
-	for _, args := range [][]string{{"--names"}, {"unlink", "--names"}} {
-		code, out, stderr := exec(t, args...)
-		if code != 0 || out != "demo\npa\npb\n" || stderr != "" {
-			t.Errorf("%v = (%d, %q, %q), want just the names", args, code, out, stderr)
-		}
-	}
-	for _, tc := range []struct {
-		args []string
-		code int
-	}{
-		{[]string{"doctor", "--home", home}, 0},
-		{[]string{"add", "--home", home, "--check", filepath.Join(home, ".missing"), "pa"}, 2},
-	} {
-		code, _, stderr := exec(t, tc.args...)
-		if code != tc.code || strings.Count(stderr, "when.hostname is deprecated") != 1 {
-			t.Errorf("%v = (%d, %q), want exit %d and one warning", tc.args, code, stderr, tc.code)
-		}
-	}
-}
-
 func TestExplicitRepoProfileAndShared(t *testing.T) {
 	a, b, home := setupTwo(t)
 	write(t, filepath.Join(a, "bonus", "dot-bonus"), "bonus")
@@ -134,17 +67,17 @@ func TestUnknownProfileSourceAndChoices(t *testing.T) {
 	a, b, home := setupTwo(t)
 	write(t, filepath.Join(a, ".belay/config.toml"), "[profiles.zulu]\n[profiles.alpha]\n")
 	write(t, filepath.Join(b, ".belay/config.toml"), "[profiles.demo]\n[profiles.alpha]\n")
-	local := localConfig(t, fmt.Sprintf("repos = [%q, %q]\nprofile = 'typo'\n[profiles.legacy]\n", a, b))
+	local := localConfig(t, fmt.Sprintf("repos = [%q, %q]\nprofile = 'typo'\n", a, b))
 	for _, tc := range []struct {
 		args          []string
 		code          int
 		from, choices string
 	}{
-		{[]string{"--home", home, "-n"}, 2, local, `"alpha", "demo", "legacy", "zulu"`},
-		{[]string{"-C", b, "--home", home, "-p", "typo", "-n"}, 2, "-p/--profile", `"alpha", "demo", "legacy"`},
+		{[]string{"--home", home, "-n"}, 2, local, `"alpha", "demo", "zulu"`},
+		{[]string{"-C", b, "--home", home, "-p", "typo", "-n"}, 2, "-p/--profile", `"alpha", "demo"`},
 		{[]string{"-C", b, "--home", home, "--no-local", "--profile", "typo", "--names"}, 2, "-p/--profile", `"alpha", "demo"`},
-		{[]string{"doctor", "-C", b, "--home", home, "-p", "typo"}, 1, "-p/--profile", `"alpha", "demo", "legacy"`},
-		{[]string{"add", "-C", b, "--home", home, "-p", "typo", "-n", filepath.Join(home, ".missing"), "pb"}, 2, "-p/--profile", `"alpha", "demo", "legacy"`},
+		{[]string{"doctor", "-C", b, "--home", home, "-p", "typo"}, 1, "-p/--profile", `"alpha", "demo"`},
+		{[]string{"add", "-C", b, "--home", home, "-p", "typo", "-n", filepath.Join(home, ".missing"), "pb"}, 2, "-p/--profile", `"alpha", "demo"`},
 	} {
 		code, _, stderr := exec(t, tc.args...)
 		for _, want := range []string{`unknown profile "typo"`, tc.from, "available profiles: " + tc.choices} {

@@ -235,7 +235,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	warn(local)
 	active := chooseProfile(profile, localPath, local)
 	cfgHome := configHome()
-	roots, err := repoRoots(dirs, local, active.name, cfgHome, targetHome(home), nil)
+	roots, err := repoRoots(dirs, local, cfgHome, targetHome(home), nil)
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -249,7 +249,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	if err := active.validate(local, runs, len(dirs) > 0); err != nil {
+	if err := active.validate(runs, len(dirs) > 0); err != nil {
 		fail(err.Error())
 		return 2
 	}
@@ -287,7 +287,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		positional = nil
 	}
 	opts := plan.Options{
-		Repos: repoSpecs(runs), Folding: foldingRepos(dirs, roots, local, active.name, cfgHome, home), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), LocalInclude: explicitRepoInclude(dirs, local), Vars: vars,
+		Repos: repoSpecs(runs), Folding: foldingRepos(dirs, roots, local, cfgHome, home), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), LocalInclude: explicitRepoInclude(dirs, local), Vars: vars,
 		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Backup: backup,
 		// A missing inherited profile must not turn defaults into a new selection.
 		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),
@@ -392,18 +392,15 @@ func localConfigPath(flagValue string) string {
 }
 
 // resolve finds the repo root when none is configured: the nearest
-// .belay/config.toml walking up, else the local config repo key, else the git
-// toplevel if it holds packages. The current directory is never a fallback.
-func resolve(local *manifest.Config) (string, error) {
+// .belay/config.toml walking up, else the git toplevel if it holds packages.
+// The current directory is never a fallback.
+func resolve() (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
 	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, manifest.RepoConfigRel)) }); found != "" {
 		return found, nil
-	}
-	if local != nil && local.Repo != "" {
-		return local.Repo, nil
 	}
 	const hint = "name one with -C DIR, or record one with belay init DIR"
 	if found := walkUp(cwd, func(d string) bool { return exists(filepath.Join(d, ".git")) }); found != "" {

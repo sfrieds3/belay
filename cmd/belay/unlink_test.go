@@ -60,19 +60,15 @@ func TestUnlinkJSONIgnoresProfileSelections(t *testing.T) {
 	if code, out, stderr := exec(t, "-C", repo, "--home", home, "--with", "personal"); code != 0 {
 		t.Fatalf("deploy = %d, stdout=%q, stderr=%q", code, out, stderr)
 	}
-	localConfig(t, fmt.Sprintf(`profile = "demo"
-
-[profiles.demo]
-repos = [%q]
-packages = ["git"]
-with = ["personal"]
-`, repo))
+	path := filepath.Join(repo, ".belay", "config.toml")
+	write(t, path, readFile(t, path)+"\n[profiles.demo]\nwith = ['personal']\n")
+	localConfig(t, fmt.Sprintf("repos = [%q]\nprofile = 'demo'\n", repo))
 	target := filepath.Join(home, ".config/nvim")
 	source := filepath.Join(repo, "nvim/dot-config/nvim")
 	args := []string{"unlink", "--home", home, "--json", "--color", "always"}
 	code, out, stderr := exec(t, append(args, "--check", "nvim")...)
-	if !onlyDeprecations(stderr, 3) {
-		t.Fatalf("unlink check did not warn about the legacy profile: %q", stderr)
+	if stderr != "" {
+		t.Fatalf("unlink check stderr: %q", stderr)
 	}
 	check := decodeReport(t, 1, code, out, "")
 	if check.Mode != "check" || check.Summary != (jsonSummary{Changes: 1}) ||
@@ -82,8 +78,8 @@ with = ["personal"]
 	}
 
 	code, out, stderr = exec(t, append(args, "nvim")...)
-	if !onlyDeprecations(stderr, 3) {
-		t.Fatalf("unlink apply did not warn about the legacy profile: %q", stderr)
+	if stderr != "" {
+		t.Fatalf("unlink apply stderr: %q", stderr)
 	}
 	result := decodeReport(t, 0, code, out, "")
 	if result.Mode != "apply" || result.Summary != (jsonSummary{Changes: 1, Applied: 1}) ||
@@ -125,30 +121,5 @@ func TestUnlinkRejectsInvalidSelections(t *testing.T) {
 				t.Fatal("invalid selection removed a link")
 			}
 		})
-	}
-}
-
-func TestUnlinkProfileScopesRepos(t *testing.T) {
-	repoA, repoB, home := setupTwo(t)
-	write(t, filepath.Join(repoB, "pa", "dot-config", "other", "config"), "other")
-	if code, out, stderr := exec(t, "-C", repoA, "-C", repoB, "--home", home); code != 0 {
-		t.Fatalf("deploy = %d, stdout=%q, stderr=%q", code, out, stderr)
-	}
-	localConfig(t, fmt.Sprintf(`repos = [%q, %q]
-
-[profiles.solo]
-repos = [%q]
-`, repoA, repoB, repoA))
-	code, out, stderr := exec(t, "unlink", "--home", home, "--profile", "solo", "pa")
-	if code != 0 || !onlyDeprecations(stderr, 2) {
-		t.Fatalf("unlink = %d, stdout=%q, stderr=%q", code, out, stderr)
-	}
-	if _, err := os.Lstat(filepath.Join(home, ".config/common/a.conf")); !os.IsNotExist(err) {
-		t.Errorf("selected repo link was not removed: %v", err)
-	}
-	for _, unselected := range []string{".config/common/b.conf", ".config/other"} {
-		if !isLink(filepath.Join(home, unselected)) {
-			t.Errorf("unselected repo link %s did not survive", unselected)
-		}
 	}
 }

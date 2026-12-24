@@ -71,13 +71,9 @@ func TestMachineWideLocalLinks(t *testing.T) {
 [links]
 "~/.config/local.conf" = %q
 
-[profiles.solo]
-repos = [%q]
-packages = ["pb"]
-
 [projects.%q.links]
 "~/.scoped.conf" = "pa/dot-config/common/a.conf"
-`, repoA, repoB, source, repoB, repoA))
+`, repoA, repoB, source, repoA))
 
 	base := []string{"--home", home}
 	for _, tc := range []struct {
@@ -89,13 +85,12 @@ packages = ["pb"]
 		{"configured repos", nil, 1, true},
 		{"reversed repos", []string{"-C", repoB, "-C", repoA}, 1, true},
 		{"one repo", []string{"-C", repoB}, 1, false},
-		{"profile selects repo and package", []string{"--profile", "solo"}, 1, false},
 		{"no local config", []string{"-C", repoA, "-C", repoB, "--no-local"}, 0, false},
 		{"selected package", []string{"pa"}, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append([]string{"-n", "--home", home}, tc.args...)...)
-			warnings := 4
+			warnings := 1
 			if tc.name == "no local config" {
 				warnings = 0
 			}
@@ -116,7 +111,7 @@ packages = ["pb"]
 		t.Fatalf("link destination = %q, %v; want %q", got, err, source)
 	}
 	code, out, stderr := exec(t, append([]string{"status"}, base...)...)
-	if code != 0 || !onlyDeprecations(stderr, 4) || !strings.Contains(out, "managed local [links]: ~/.config/local.conf") || strings.Contains(out, "foreign:") {
+	if code != 0 || !onlyDeprecations(stderr, 1) || !strings.Contains(out, "managed local [links]: ~/.config/local.conf") || strings.Contains(out, "foreign:") {
 		t.Fatalf("status = %d, out=%q stderr=%q", code, out, stderr)
 	}
 	if code, out, stderr := exec(t, append([]string{"doctor"}, base...)...); code != 0 {
@@ -232,28 +227,6 @@ with = ["personal"]
 	code, out, _ = exec(t, "--home", home, "--profile", "other", "-n")
 	if code != 1 || strings.Contains(out, "~/.config/mine") {
 		t.Fatalf("--profile other = %d %q", code, out)
-	}
-}
-
-func TestProfileRepos(t *testing.T) {
-	repoA, repoB, home := setupTwo(t)
-	localConfig(t, fmt.Sprintf("repos = [%q, %q]\n", repoA, repoB))
-
-	// Both repos fold ~/.config and link both files individually.
-	code, out, _ := exec(t, "--home", home, "-n")
-	if code != 1 || !strings.Contains(out, "b.conf") {
-		t.Fatalf("both repos = %d %q", code, out)
-	}
-
-	localConfig(t, fmt.Sprintf(`repos = [%q, %q]
-profile = "solo"
-
-[profiles.solo]
-repos = [%q]
-`, repoA, repoB, repoA))
-	code, out, _ = exec(t, "--home", home, "-n")
-	if code != 1 || strings.Contains(out, "b.conf") {
-		t.Fatalf("profile repos = %d %q", code, out)
 	}
 }
 

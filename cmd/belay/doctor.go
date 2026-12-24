@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -45,7 +46,11 @@ func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), 
 // inspectDeployment reports every problem it finds. It returns false when there
 // is no repo to inspect.
 func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report func(error)) bool {
-	roots, runs, local, folding := doctorRepos(opts, warn, report)
+	roots, runs, local, folding, err := doctorRepos(opts, warn, report)
+	if err != nil {
+		// Already reported. Inspecting without those settings would mislead.
+		return true
+	}
 	vars := render.CheckVars(report, varsDirs(roots, opts.localConfig, opts.noLocal)...)
 	if len(roots) == 0 {
 		return false
@@ -58,7 +63,7 @@ func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report f
 		report(fmt.Errorf("--home is required when $HOME is unset"))
 		return true
 	}
-	home, err := filepath.Abs(home)
+	home, err = filepath.Abs(home)
 	if err != nil {
 		report(err)
 		return true
@@ -70,7 +75,7 @@ func inspectDeployment(opts doctorOptions, warn func(*manifest.Config), report f
 	return true
 }
 
-func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(error)) ([]string, []repoRun, *manifest.Config, []plan.RepoSpec) {
+func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(error)) ([]string, []repoRun, *manifest.Config, []plan.RepoSpec, error) {
 	var local *manifest.Config
 	localPath := localConfigPath(opts.localConfig)
 	if !opts.noLocal {
@@ -78,12 +83,15 @@ func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(er
 		local, err = manifest.LoadLocal(localPath)
 		if err != nil {
 			report(err)
+			if errors.Is(err, manifest.ErrRemoved) {
+				return nil, nil, nil, nil, err
+			}
 		}
 	}
 	warn(local)
 	active := chooseProfile(opts.profile, localPath, local)
 	cfgHome := configHome()
-	roots, err := repoRoots(opts.dirs, local, active.name, cfgHome, targetHome(opts.home), report)
+	roots, err := repoRoots(opts.dirs, local, cfgHome, targetHome(opts.home), report)
 	if err != nil {
 		report(err)
 	}
@@ -92,13 +100,16 @@ func doctorRepos(opts doctorOptions, warn func(*manifest.Config), report func(er
 		local = withoutGroupLinks(local)
 	}
 	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(opts.dirs) > 0, warn: warn, report: report})
+	if errors.Is(err, manifest.ErrRemoved) {
+		return nil, nil, nil, nil, err
+	}
 	if err != nil {
 		report(err)
 	}
-	if err := active.validate(local, runs, len(opts.dirs) > 0); err != nil {
+	if err := active.validate(runs, len(opts.dirs) > 0); err != nil {
 		report(err)
 	}
-	return roots, runs, local, foldingRepos(opts.dirs, roots, local, active.name, cfgHome, targetHome(opts.home))
+	return roots, runs, local, foldingRepos(opts.dirs, roots, local, cfgHome, targetHome(opts.home)), nil
 }
 
 func withoutGroupLinks(local *manifest.Config) *manifest.Config {

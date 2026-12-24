@@ -256,36 +256,33 @@ func TestFlags(t *testing.T) {
 
 func TestAutomaticOptionalGroups(t *testing.T) {
 	repo, home := setupCLI(t)
-	host, err := os.Hostname()
-	if err != nil {
-		t.Fatal(err)
+	other := "linux"
+	if runtime.GOOS == other {
+		other = "darwin"
 	}
 	write(t, filepath.Join(repo, "personal", "mine", "dot-fold", "personal"), "personal")
 	write(t, filepath.Join(repo, "nvim", "dot-fold", "editor"), "editor")
 	write(t, filepath.Join(repo, "extras", "config"), "config")
 	write(t, filepath.Join(repo, ".belay", "config.toml"), fmt.Sprintf(`
 [optional.personal]
-when = { os = %q, hostname = %q }
+when = { os = %q }
 
 [optional.personal.links]
 "~/.extra.conf" = "extras/config"
 
 [optional.work]
-when = { os = %q, hostname = %q }
+when = { os = %q }
 
 [optional.nvim]
-when = { hostname = %q }
+when = { os = %q }
 [optional.nvim.links]
 "~/.editor.conf" = "extras/config"
 [optional.git]
 when = { os = %q }
 
-[profiles.subset]
-packages = ["nvim"]
-
 [profiles.additive]
 with = ["work"]
-`, runtime.GOOS, host, runtime.GOOS, host+"-other", host+"-other", runtime.GOOS))
+`, runtime.GOOS, other, other, runtime.GOOS))
 
 	for _, tt := range []struct {
 		name                  string
@@ -294,7 +291,6 @@ with = ["work"]
 	}{
 		{name: "default", mine: true, git: true},
 		{name: "positional subset", args: []string{"nvim"}, nvim: true},
-		{name: "profile subset", args: []string{"-p", "subset"}, nvim: true},
 		{name: "profile with", args: []string{"-p", "additive"}, mine: true, work: true, git: true},
 		{name: "names replace profile groups", args: []string{"-p", "additive", "nvim"}, nvim: true},
 		{name: "names keep --with", args: []string{"-p", "additive", "-w", "work", "nvim"}, nvim: true, work: true},
@@ -337,17 +333,17 @@ func TestPackagesWithOptionalGroups(t *testing.T) {
 
 [profiles.work]
 with = ["work"]
-packages = ["nvim"]
 `)
 	for _, tt := range []struct {
 		name     string
 		args     []string
 		personal bool
+		defaults bool
 	}{
 		{name: "CLI selection", args: []string{"-w", "work", "nvim"}},
-		{name: "profile selection", args: []string{"-p", "work"}},
+		{name: "profile selection", args: []string{"-p", "work"}, defaults: true},
 		{name: "all optional groups", args: []string{"--with", "all", "nvim"}, personal: true},
-		{name: "CLI extends profile", args: []string{"-p", "work", "-w", "personal"}, personal: true},
+		{name: "CLI extends profile", args: []string{"-p", "work", "-w", "personal"}, personal: true, defaults: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			code, out, stderr := exec(t, append([]string{"-C", repo, "--home", home, "-n"}, tt.args...)...)
@@ -358,8 +354,8 @@ packages = ["nvim"]
 				"~/.config/nvim":  true,
 				"~/.config/mine2": true,
 				"~/.work.conf":    true,
-				"~/.config/git":   false,
-				"~/.default.conf": false,
+				"~/.config/git":   tt.defaults,
+				"~/.default.conf": tt.defaults,
 				"~/.config/mine":  tt.personal,
 			} {
 				if got := strings.Contains(out, "+ "+target+" -> "); got != want {
@@ -425,29 +421,14 @@ func TestLocalConfigHomeFallback(t *testing.T) {
 	}
 }
 
-func TestLocalRepoKey(t *testing.T) {
+func TestNoLocalIgnoresLocalRepos(t *testing.T) {
 	repo, home := setupCLI(t)
-	unrelated := t.TempDir()
-	t.Chdir(unrelated)
+	t.Chdir(t.TempDir())
+	localConfig(t, fmt.Sprintf("repos = [%q]\n", repo))
 
-	localConfig(t, "repo = \""+repo+"\"\n")
-	code, out, _ := exec(t, "--home", home, "-n")
-	if code != 1 || !strings.Contains(out, "+ ~/.config") {
-		t.Fatalf("repo key = %d %q", code, out)
-	}
-
-	// The value may be home-relative.
-	t.Setenv("HOME", filepath.Dir(repo))
-	localConfig(t, "repo = \"~/"+filepath.Base(repo)+"\"\n")
-	code, out, _ = exec(t, "--home", home, "-n")
-	if code != 1 || !strings.Contains(out, "+ ~/.config") {
-		t.Fatalf("repo key with ~ = %d %q", code, out)
-	}
-
-	// --no-local ignores the repo key, leaving no repo to run.
 	code, out, stderr := exec(t, "--home", home, "-n", "--no-local")
 	if code != 2 || !strings.Contains(stderr, "no dotfiles repo found") {
-		t.Fatalf("--no-local with repo key = %d %q %q", code, out, stderr)
+		t.Fatalf("--no-local with local repos = %d %q %q", code, out, stderr)
 	}
 }
 
@@ -460,12 +441,12 @@ func TestLocalConfigUnknownKey(t *testing.T) {
 	}
 }
 
-func TestLocalRepoKeyNotAllowedInRepoConfig(t *testing.T) {
+func TestLocalReposNotAllowedInRepoConfig(t *testing.T) {
 	repo, home := setupCLI(t)
-	write(t, filepath.Join(repo, ".belay", "config.toml"), "repo = \"~/elsewhere\"\n")
+	write(t, filepath.Join(repo, ".belay", "config.toml"), "repos = [\"~/elsewhere\"]\n")
 	code, _, stderr := exec(t, "-C", repo, "--home", home, "-n")
-	if code != 2 || !strings.Contains(stderr, "repo is only allowed in the local config") {
-		t.Fatalf("repo in repo config = %d %q", code, stderr)
+	if code != 2 || !strings.Contains(stderr, "repos is only allowed in the local config") {
+		t.Fatalf("repos in repo config = %d %q", code, stderr)
 	}
 }
 

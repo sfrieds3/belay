@@ -22,7 +22,6 @@ func Unlink(opts Options) (*Plan, error) {
 	opts.Repos = append([]RepoSpec(nil), opts.Repos...)
 	for i := range opts.Repos {
 		opts.Repos[i].With = nil
-		opts.Repos[i].Packages = nil
 	}
 	p, err := newPlanner(opts, true)
 	if err != nil {

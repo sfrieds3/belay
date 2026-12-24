@@ -111,16 +111,8 @@ func TestInitPrintsWhatItCannotAppend(t *testing.T) {
 			config: "repos = [\n  \"~/other\", # keep\n]\n",
 			want:   []string{`repos = ["~/other", "~/demo-dotfiles"]`},
 		},
-		"other repo key": {
-			config: "repo = \"~/other\"\n",
-			want:   []string{`repos = ["~/other", "~/demo-dotfiles"]`},
-		},
-		"profile repos": {
-			config: "profile = 'work'\n[profiles.work]\nrepos = ['~/other']\n",
-			want:   []string{"[profiles.work]", `repos = ["~/other", "~/demo-dotfiles"]`},
-		},
 		"other profile": {
-			config: "profile = 'work'\n[profiles.work]\n[profiles.play]\n",
+			config: "profile = 'work'\n",
 			args:   []string{"-p", "play"},
 			want:   []string{`profile = "play"`, `repos = ["~/demo-dotfiles"]`},
 		},
@@ -132,6 +124,7 @@ func TestInitPrintsWhatItCannotAppend(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, repo, config := setupInit(t)
 			write(t, config, tt.config)
+			write(t, filepath.Join(repo, ".belay", "config.toml"), "[profiles.play]\n[profiles.work]\n")
 			for _, check := range [][]string{nil, {"-n"}} {
 				args := append(append([]string{"init", repo}, tt.args...), check...)
 				code, out, stderr := exec(t, args...)

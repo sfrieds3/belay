@@ -201,8 +201,8 @@ func discover(fsys *overlay, repo string, cfg *manifest.Config, report func(erro
 	return pkgs, nil
 }
 
-// machineHostname is the hostname alternates and when conditions match. An
-// unavailable hostname is empty and matches nothing.
+// machineHostname is the hostname alternates match. An unavailable hostname is
+// empty and matches nothing.
 func machineHostname() string {
 	name, _ := os.Hostname()
 	return name
@@ -682,8 +682,6 @@ type RepoSpec struct {
 	Config *manifest.Config
 	// With deploys the named optional groups ("all" is every group).
 	With []string
-	// Packages restricts the run to the named packages or optional groups.
-	Packages []string
 }
 
 // buildLayout maps every package of every repo into home and folds the result
@@ -1121,27 +1119,21 @@ func (l *layout) selectGroup(ri int, group string, selected map[owner]bool) {
 	selected[owner{repo: ri, name: groupLinksOwner(group)}] = true
 }
 
-// selectAutomaticGroups augments only repos using their default selection.
+// selectAutomaticGroups adds the groups whose when condition matches.
 // The caller skips this step when the CLI provided positional names.
 func (l *layout) selectAutomaticGroups(specs []RepoSpec, selected map[owner]bool) {
-	for ri, spec := range specs {
-		if len(spec.Packages) > 0 {
-			continue
-		}
+	for ri := range specs {
 		for name, group := range l.cfgs[ri].Optional {
-			if group.When.Matches(l.goos, l.hostname) {
+			if group.When.Matches(l.goos) {
 				l.selectGroup(ri, name, selected)
 			}
 		}
 	}
 }
 
-// selectPackages resolves each repo's positional names and --with groups.
-// Command-line names and groups are global: they apply to every repo and are
-// an error only when no repo has them. A repo's own RepoSpec selections come
-// from its profile and restrict only that repo; repos without them keep their
-// defaults. Command-line names (packages or groups) replace the default and
-// profile selection; groups from --with are added either way.
+// selectPackages resolves the command-line names, or else each repo's defaults
+// and profile groups, plus the --with groups. Command-line names and groups are
+// global: they apply to every repo and are an error only when no repo has them.
 func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (map[owner]bool, error) {
 	selected := map[owner]bool{}
 	if len(cliNames) == 0 {
@@ -1149,24 +1141,12 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 	}
 	matchedNames := map[string]bool{}
 	matchedGroups := map[string]bool{}
-	var allNames, allGroups []string
-	allNames = append(allNames, cliNames...)
-	allGroups = append(allGroups, cliWith...)
-	// Command-line names replace the profile's whole selection, groups included.
-	if len(cliNames) == 0 {
-		for _, spec := range specs {
-			allNames = append(allNames, spec.Packages...)
-			allGroups = append(allGroups, spec.With...)
-		}
-	}
+	allGroups := slices.Clone(cliWith)
 
 	for ri := range l.repos {
-		repoNames := cliNames
-		if len(repoNames) == 0 && ri < len(specs) {
-			repoNames = specs[ri].Packages
-		}
-		if len(repoNames) > 0 {
-			for _, name := range repoNames {
+		groups := cliWith
+		if len(cliNames) > 0 {
+			for _, name := range cliNames {
 				if l.groups[ri][name] {
 					l.selectGroup(ri, name, selected)
 					matchedNames[name] = true
@@ -1176,6 +1156,9 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 				}
 			}
 		} else {
+			// Command-line names replace the profile's groups too.
+			groups = slices.Concat(specs[ri].With, cliWith)
+			allGroups = append(allGroups, specs[ri].With...)
 			for _, p := range l.pkgs {
 				if p.Repo == ri && p.Group == "" {
 					selected[owner{repo: ri, name: p.Name}] = true
@@ -1184,10 +1167,6 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 			selected[owner{repo: ri, name: defaultLinksOwner}] = true
 		}
 
-		groups := cliWith
-		if len(cliNames) == 0 && ri < len(specs) {
-			groups = append(append([]string{}, specs[ri].With...), cliWith...)
-		}
 		for _, group := range groups {
 			if group == manifest.AllGroups {
 				for _, p := range l.pkgs {
@@ -1209,7 +1188,7 @@ func (l *layout) selectPackages(specs []RepoSpec, cliWith, cliNames []string) (m
 		}
 	}
 
-	for _, name := range allNames {
+	for _, name := range cliNames {
 		if !matchedNames[name] {
 			return nil, fmt.Errorf("unknown package or optional group %q", name)
 		}

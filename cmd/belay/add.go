@@ -42,24 +42,21 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 		}
 	}
 	warn(local)
-	active := chooseProfile(profile, localPath, local)
 	cfgHome := configHome()
-	roots, err := repoRoots(dirs, local, active.name, cfgHome, targetHome(home), nil)
+	roots, err := repoRoots(dirs, local, cfgHome, targetHome(home), nil)
 	if err != nil {
 		return fail(err.Error())
 	}
 	if len(roots) > 1 && hasGroupLinks(local) {
 		return fail(errGroupLinks.Error())
 	}
-	runs, err := repoRuns(roots, local, active.name, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
+	runs, err := repoRuns(roots, local, profile, repoRunOptions{home: cfgHome, explicitRepos: len(dirs) > 0, warn: warn})
 	if err != nil {
 		return fail(err.Error())
 	}
-	// Add uses the profile to resolve repos, not to select packages.
-	if profile != "" {
-		if err := active.validate(local, runs, len(dirs) > 0); err != nil {
-			return fail(err.Error())
-		}
+	// Add selects nothing by profile; it only rejects an unknown -p.
+	if err := (profileChoice{name: profile}).validate(runs, len(dirs) > 0); err != nil {
+		return fail(err.Error())
 	}
 	if home == "" {
 		home = os.Getenv("HOME")
@@ -106,7 +103,7 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 	}
 	p, err := plan.Build(plan.Options{
 		Repos:        specs,
-		Folding:      foldingRepos(dirs, roots, local, active.name, cfgHome, home),
+		Folding:      foldingRepos(dirs, roots, local, cfgHome, home),
 		Home:         home,
 		LocalLinks:   localLinks(local),
 		LocalShared:  explicitRepoShared(dirs, local),
