@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/sfrieds3/belay/compare/v0.15.0...v0.15.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** make --help easy to scan ([#101](https://github.com/sfrieds3/belay/issues/101)) ([7bc2701](https://github.com/sfrieds3/belay/commit/7bc2701e393bcd61dde03d4a5e786311a89bd75c))
+
 ## [0.15.0](https://github.com/sfrieds3/belay/compare/v0.14.0...v0.15.0) (2026-12-24)
 
 
