@@ -442,9 +442,9 @@ func TestLocalRepoKey(t *testing.T) {
 		t.Fatalf("repo key with ~ = %d %q", code, out)
 	}
 
-	// --no-local ignores the repo key: the unrelated cwd has no packages.
+	// --no-local ignores the repo key, leaving no repo to run.
 	code, out, stderr := exec(t, "--home", home, "-n", "--no-local")
-	if code != 0 || strings.Contains(out, "+ ~/.config") {
+	if code != 2 || !strings.Contains(stderr, "no dotfiles repo found") {
 		t.Fatalf("--no-local with repo key = %d %q %q", code, out, stderr)
 	}
 }

@@ -43,7 +43,7 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 		active = local.Profile
 	}
 	cfgHome := configHome()
-	roots, err := repoRoots(dirs, local, active, cfgHome, nil)
+	roots, err := repoRoots(dirs, local, active, cfgHome, targetHome(home), nil)
 	if err != nil {
 		return fail(err.Error())
 	}

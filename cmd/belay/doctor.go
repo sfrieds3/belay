@@ -26,7 +26,7 @@ func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), 
 	}
 	problems := map[string]bool{}
 	report := func(err error) { problems[err.Error()] = true }
-	inspectDeployment(opts, report)
+	usable := inspectDeployment(opts, report)
 	if len(problems) == 0 {
 		if !opts.quiet {
 			fmt.Fprintln(stdout, out.green("belay: no layout problems found"))
@@ -36,29 +36,38 @@ func runDoctor(args []string, stdout io.Writer, out painter, fail func(string), 
 	for _, msg := range slices.Sorted(maps.Keys(problems)) {
 		fail(msg)
 	}
+	if !usable {
+		return 2
+	}
 	return 1
 }
 
-func inspectDeployment(opts doctorOptions, report func(error)) {
+// inspectDeployment reports every problem it finds. It returns false when there
+// is no repo to inspect.
+func inspectDeployment(opts doctorOptions, report func(error)) bool {
 	roots, runs, local := doctorRepos(opts, report)
 	vars := render.CheckVars(report, varsDirs(roots, opts.localConfig, opts.noLocal)...)
+	if len(roots) == 0 {
+		return false
+	}
 	home := opts.home
 	if home == "" {
 		home = os.Getenv("HOME")
 	}
 	if home == "" {
 		report(fmt.Errorf("--home is required when $HOME is unset"))
-		return
+		return true
 	}
 	home, err := filepath.Abs(home)
 	if err != nil {
 		report(err)
-		return
+		return true
 	}
 	if len(runs) > 0 || len(localLinks(local)) > 0 {
 		layout := plan.Doctor(plan.Options{Repos: repoSpecs(runs), Home: home, LocalLinks: localLinks(local), Vars: vars}, report)
 		reportLayout(layout, home, opts.noForeign, report)
 	}
+	return true
 }
 
 func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun, *manifest.Config) {
@@ -75,7 +84,7 @@ func doctorRepos(opts doctorOptions, report func(error)) ([]string, []repoRun, *
 		active = local.Profile
 	}
 	cfgHome := configHome()
-	roots, err := repoRoots(opts.dirs, local, active, cfgHome, report)
+	roots, err := repoRoots(opts.dirs, local, active, cfgHome, targetHome(opts.home), report)
 	if err != nil {
 		report(err)
 	}

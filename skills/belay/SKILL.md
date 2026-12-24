@@ -15,7 +15,8 @@ depth (`pkg/dot-config/nvim/init.lua` -> `~/.config/nvim/init.lua`).
 - **Local config:** `$XDG_CONFIG_HOME/belay/config.toml` (usually
   `~/.config/belay/config.toml`), per machine, merges over every repo config.
 - **Repo root resolution:** `-C DIR`, else the nearest `.belay/config.toml`
-  walking up, else the local config's `repo` key, else the git root, else cwd.
+  walking up, else the local config's `repo` key, else the git root if it holds
+  a package. There is no cwd fallback, and home or a parent of it is rejected.
 
 Never invent a second config format. Repo settings go under `.belay/`, machine
 settings in the local config. Top-level local `[links]` are machine-wide and are not merged into each repo.
@@ -26,7 +27,7 @@ settings in the local config. Top-level local `[links]` are machine-wide and are
 belay -n                     # dry run: the plan, exit 1 if anything would change
 belay --check --color never  # same, scriptable
 belay --names                # package and group names across the configured repos
-belay -C DIR -n              # one repo only
+belay -C DIR -n              # one repo only; needed for a new, empty repo
 ```
 
 Output markers: `+` create, `~` relink/migrate/replace, `-` prune, `!` conflict,

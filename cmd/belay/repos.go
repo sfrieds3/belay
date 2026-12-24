@@ -38,10 +38,25 @@ func repoSpecs(runs []repoRun) []plan.RepoSpec {
 	return specs
 }
 
+// targetHome is the home the run deploys into: the --home flag, else $HOME. It
+// is empty when neither is set.
+func targetHome(flagValue string) string {
+	if flagValue == "" {
+		flagValue = os.Getenv("HOME")
+	}
+	if flagValue == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(flagValue); err == nil {
+		return abs
+	}
+	return flagValue
+}
+
 // repoRoots resolves the repos to run: explicit -C flags, else the active
 // profile's repos, else the local config's repos, else one repo found by
-// resolve.
-func repoRoots(dirs []string, local *manifest.Config, profile, home string, report func(error)) ([]string, error) {
+// resolve. No repo may be target, the home being deployed into, or hold it.
+func repoRoots(dirs []string, local *manifest.Config, profile, home, target string, report func(error)) ([]string, error) {
 	var raw []string
 	switch {
 	case len(dirs) > 0:
@@ -51,16 +66,19 @@ func repoRoots(dirs []string, local *manifest.Config, profile, home string, repo
 	case local != nil && len(local.Repos) > 0:
 		raw = local.Repos
 	default:
-		repo, err := resolve("", local)
+		repo, err := resolve(local)
 		if err != nil {
 			return nil, err
 		}
-		return []string{repo}, nil
+		raw = []string{repo}
 	}
 	seen := map[string]bool{}
 	roots := make([]string, 0, len(raw))
 	for _, r := range raw {
 		abs, err := repoRoot(r, home)
+		if err == nil && target != "" && containsHome(abs, target) {
+			err = fmt.Errorf("%s is home or a parent of it, not a dotfiles repo; name the repo with -C DIR", abs)
+		}
 		if err != nil {
 			if report == nil {
 				return nil, err
@@ -86,7 +104,42 @@ func repoIdentity(root string) string {
 	return root
 }
 
+// containsHome reports whether root is home or a parent of it. It compares
+// files rather than names, so neither a symlink nor a differently cased
+// spelling hides it.
+func containsHome(root, home string) bool {
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return false
+	}
+	// Home need not exist yet: resolve the part of it that does.
+	real := home
+	for dir, rest := home, ""; ; dir, rest = filepath.Dir(dir), filepath.Join(filepath.Base(dir), rest) {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			real = filepath.Join(resolved, rest)
+			break
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	for _, path := range []string{home, real} {
+		for dir := path; ; dir = filepath.Dir(dir) {
+			if info, err := os.Stat(dir); err == nil && os.SameFile(rootInfo, info) {
+				return true
+			}
+			if filepath.Dir(dir) == dir {
+				break
+			}
+		}
+	}
+	return false
+}
+
 func repoRoot(path, home string) (string, error) {
+	if path == "" {
+		return "", fmt.Errorf("empty repo path")
+	}
 	abs, err := filepath.Abs(manifest.ExpandHome(path, home))
 	if err != nil {
 		return "", err
