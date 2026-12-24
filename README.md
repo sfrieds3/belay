@@ -7,7 +7,7 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/sfrieds3/belay?logo=go)](https://go.dev)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A small Go CLI that links one or more dotfiles repos into place, replacing GNU Stow. The repo's folder structure decides what gets linked and where: packages are top-level directories, `dot-` entries deploy into home with `dot-` renamed to `.`, and directories shared by two or more packages are created real so each package can keep its own entries there.
+A small Go CLI that links one or more dotfiles repos into place, replacing GNU Stow. The repo's folder structure decides what gets linked and where: packages are top-level directories, `dot-` entries deploy into home with `dot-` renamed to `.`, and directories shared by two or more packages, plus well-known parents like `~/.config`, are created real so each can keep its own entries there.
 
 Why: no manifest of every link, no folding surprises, scoped pruning, relative symlinks that survive moving the repo, and JSON-free, scriptable exit codes.
 
@@ -40,6 +40,7 @@ Package names cannot be `links` or start with `optional.`; those names are reser
 The layout is decided from the repo, across all packages (default and optional groups), never from what already exists in `$HOME`. A target directory is created real, with its contents linked individually, when any of these holds:
 
 - it is home, or an ancestor of a home-level entry (home is always real);
+- it is one of the fixed parents: `~/.config`, `~/.local`, `~/.local/bin`, `~/.local/share`, `~/.local/state`, `~/.ssh`, `~/.gnupg`, `~/Library` or `~/Library/Application Support`;
 - entries from two or more packages (from any repo) land in it or below it;
 - it is marked shared: a `.belay-shared` file in the source directory, a `shared` config entry naming the package (every directory in it becomes real, like `stow --no-folding`), or a `shared` entry naming a `~/path` target directory;
 - it is an ancestor of a real directory;
@@ -49,12 +50,14 @@ The layout is decided from the repo, across all packages (default and optional g
 
 Every other directory is linked whole at its highest non-real level, and files whose parent is real are linked individually. Because unselected packages count too, `belay nvim` and `belay -w work` always produce the same layout.
 
+Many programs write their own files, credentials included, into the fixed parents, so belay never links one of them for a package, even a lone one. It only creates those that something deploys into, and creates `~/.ssh` and `~/.gnupg` with mode 0700; existing modes are left alone. An explicit `[links]` entry naming one of them is still placed as written. If an earlier run linked one whole, the next run that deploys into it migrates the link to a real directory. Anything apps wrote through the old link is in the repo and stays there, linked back into place (junk and `skip` matches are not linked), so check `git status` for files you don't want to commit.
+
 ## Config
 
 `.belay/config.toml` at the repo root is optional:
 
 ```toml
-shared = ["ssh", "~/.local/bin"]
+shared = ["ssh", "~/.config/demo"]
 skip = ["*.swp"]        # extra junk patterns
 
 [links]                # explicit placements, target -> source
@@ -112,7 +115,7 @@ shared = ["ssh"]
 
 A link into a repo is belay's when it points to a deployable package entry, generated output, or a configured source (including their descendants), or when its destination in the repo has disappeared. Repo aliases count as the same repo. A link to the repo itself or its docs is foreign unless configured. External sources are managed only at their exact configured targets. A run never prunes links owned by a repo outside the run.
 
-Folding covers exactly the repos in the run. Switching repo sets (for example a profile that lists only one of them, or a bare `-C`) can therefore turn a previously folded directory into a real-directory conflict: `~/.config` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
+Folding covers exactly the repos in the run. Switching repo sets (for example a profile that lists only one of them, or a bare `-C`) can therefore turn a previously folded directory into a real-directory conflict: `~/.config/nvim` was made real by A+B, and A alone now wants it as one link. Keep a stable repo set per machine, or check with `belay -n` before switching. Shared entries are also global within the run: a package name in one repo's `shared` makes every same-named package directory real.
 
 Top-level local `[links]` belong to the machine, not a repo. They are planned once across the selected repo set and deploy when no positional package or group names are given, even when a profile selects packages. Their sources must be absolute or `~/...` (relative to the deployment home); move any old repo-relative entries to `[projects."PATH".links]`. An existing foreign symlink pointing elsewhere or a real file or directory at a machine-wide target is a conflict, not a takeover. A machine-wide link and a repo or project link cannot claim the same target.
 
@@ -129,7 +132,7 @@ belay add ~/.config/demo demo
 
 - PATH must be a real file or directory inside home whose first component is a dot entry, reached without symlinks. It must not already exist in the package (use `--adopt` to merge into an existing source), and a directory must not contain belay's links, relative symlinks pointing out of it (they would dangle after the move), or `dot-` names.
 - PACKAGE is created as a top-level directory when no repo has it. With several repos, an existing package picks its repo; a new one needs `-C`.
-- The move is planned before it happens: the package is deployed like `belay PACKAGE` (without pruning), and if that plan has any conflict nothing moves. A common one is a new lone package under `~/.config`, which would link `~/.config` whole while it is a real directory; add `shared = ["~/.config"]` to the repo config and retry.
+- The move is planned before it happens: the package is deployed like `belay PACKAGE` (without pruning), and if that plan has any conflict nothing moves. A new lone package under `~/.config` needs nothing extra, because `~/.config` is always real. For other parents, such as a lone package under an existing `~/.demo`, belay would link the parent whole; add `shared = ["~/.demo"]` to the repo config and retry.
 - Flags: `-C`, `--home`, `-p`, `--local-config`, `--no-local`, `-n`, `-q`, and `--color`, as for a normal run. They may follow PATH and PACKAGE.
 - Exit codes match a normal run: `0` added, `1` would add (`-n`), `2` errors or conflicts.
 

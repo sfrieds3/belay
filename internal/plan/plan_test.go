@@ -146,8 +146,8 @@ func TestFolding(t *testing.T) {
 	}{
 		{
 			name:  "single package links whole",
-			files: []string{"nvim/dot-config/nvim/init.lua"},
-			want:  []string{"create ~/.config"},
+			files: []string{"nvim/dot-demo/nvim/init.lua"},
+			want:  []string{"create ~/.demo"},
 		},
 		{
 			name:  "two packages fold the shared parent",
@@ -231,13 +231,13 @@ func TestFolding(t *testing.T) {
 		{
 			// Junk is ignored state; it must not split an otherwise whole link.
 			name:  "junk does not force real directories",
-			files: []string{"nvim/dot-config/nvim/.DS_Store", "nvim/dot-config/nvim/__pycache__/x.pyc", "nvim/dot-config/nvim/init.lua"},
-			want:  []string{"create ~/.config"},
+			files: []string{"nvim/dot-demo/nvim/.DS_Store", "nvim/dot-demo/nvim/__pycache__/x.pyc", "nvim/dot-demo/nvim/init.lua"},
+			want:  []string{"create ~/.demo"},
 		},
 		{
 			name:  "non-dot names keep their name",
-			files: []string{"nvim/dot-config/nvim/lua/x.lua"},
-			want:  []string{"create ~/.config"},
+			files: []string{"nvim/dot-demo/nvim/lua/x.lua"},
+			want:  []string{"create ~/.demo"},
 		},
 	}
 	for _, tt := range tests {
@@ -431,11 +431,11 @@ func TestTemplateRenderErrorKeepsTheRestOfThePlan(t *testing.T) {
 
 func TestTemplateRenderErrorDefersFoldedMigration(t *testing.T) {
 	repo, home := setup(t)
-	source := filepath.Join(repo, "demo", "dot-config", "demo")
+	source := filepath.Join(repo, "demo", "dot-demo", "demo")
 	write(t, filepath.Join(source, "settings"), "plain")
 	write(t, filepath.Join(source, "sibling", "extra"), "extra")
 	run(t, build(t, repo, home, ""), repo)
-	folded := filepath.Join(home, ".config")
+	folded := filepath.Join(home, ".demo")
 	before := readlink(t, folded)
 
 	template := filepath.Join(source, "settings##os."+runtime.GOOS+".tmpl")
@@ -599,10 +599,10 @@ func TestDiscoveryIgnoresNonPackages(t *testing.T) {
 	write(t, filepath.Join(repo, ".gitignore"), "bin/")
 	write(t, filepath.Join(repo, "tests", "x_test.go"), "test")
 	write(t, filepath.Join(repo, "notes", "todo.md"), "notes") // no dot- entry
-	write(t, filepath.Join(repo, ".hidden", "dot-config", "x"), "hidden")
-	write(t, filepath.Join(repo, "nvim", "dot-config", "nvim", "init.lua"), "vim")
+	write(t, filepath.Join(repo, ".hidden", "dot-demo", "x"), "hidden")
+	write(t, filepath.Join(repo, "nvim", "dot-demo", "nvim", "init.lua"), "vim")
 	p := build(t, repo, home, "")
-	want(t, names(p, home), []string{"create ~/.config"})
+	want(t, names(p, home), []string{"create ~/.demo"})
 }
 
 func TestOptionalDirConfigurable(t *testing.T) {
@@ -845,26 +845,26 @@ func TestMigrationRealToLink(t *testing.T) {
 
 func TestRefoldAfterPackageRemoval(t *testing.T) {
 	repo, home := setup(t)
-	source := filepath.Join(repo, "a", "dot-config")
+	source := filepath.Join(repo, "a", "dot-demo")
 	removed := filepath.Join(repo, "b")
 	write(t, filepath.Join(source, "app", "a.conf"), "a")
 	write(t, filepath.Join(source, "other", "keep.conf"), "keep")
-	write(t, filepath.Join(removed, "dot-config", "app", "b.conf"), "b")
+	write(t, filepath.Join(removed, "dot-demo", "app", "b.conf"), "b")
 	run(t, build(t, repo, home, ""), repo)
 	if err := os.RemoveAll(removed); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(home, ".config")
+	target := filepath.Join(home, ".demo")
 	stale := filepath.Join(target, "app", "b.conf")
 	// An unplanned link need not be dangling to be stale.
 	unplanned := filepath.Join(target, "app", "old.conf")
 	symlink(t, filepath.Join(source, "app", "a.conf"), unplanned)
 
 	p := build(t, repo, home, "", func(o *buildOpts) { o.NoPrune = true })
-	want(t, names(p, home), []string{"conflict ~/.config"})
+	want(t, names(p, home), []string{"conflict ~/.demo"})
 	p = build(t, repo, home, "")
-	want(t, names(p, home), []string{"replace ~/.config"})
-	for _, part := range []string{"not in the current selection", "~/.config/app/b.conf", "~/.config/app/old.conf"} {
+	want(t, names(p, home), []string{"replace ~/.demo"})
+	for _, part := range []string{"not in the current selection", "~/.demo/app/b.conf", "~/.demo/app/old.conf"} {
 		if !strings.Contains(p.Actions[0].Detail, part) {
 			t.Errorf("re-fold preview doesn't include %q: %s", part, p.Actions[0].Detail)
 		}
@@ -872,7 +872,7 @@ func TestRefoldAfterPackageRemoval(t *testing.T) {
 
 	run(t, p, repo)
 	if got, want := resolved(t, target), resolved(t, source); got != want {
-		t.Fatalf(".config resolves to %s, want %s", got, want)
+		t.Fatalf(".demo resolves to %s, want %s", got, want)
 	}
 	for _, path := range []string{stale, unplanned} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
@@ -884,18 +884,18 @@ func TestRefoldAfterPackageRemoval(t *testing.T) {
 
 func TestRefoldRejectsForeignLink(t *testing.T) {
 	repo, home := setup(t)
-	write(t, filepath.Join(repo, "a", "dot-config", "app", "a.conf"), "a")
-	target := filepath.Join(home, ".config")
+	write(t, filepath.Join(repo, "a", "dot-demo", "app", "a.conf"), "a")
+	target := filepath.Join(home, ".demo")
 	mkdir(t, target)
 	p := build(t, repo, home, "")
-	want(t, names(p, home), []string{"replace ~/.config"})
+	want(t, names(p, home), []string{"replace ~/.demo"})
 
 	// A dangling link into a repo not in this run is still foreign, even
 	// when its path has no planned node.
 	foreign := filepath.Join(target, "app", "foreign.conf")
 	dest := filepath.Join(t.TempDir(), "other-repo", "missing.conf")
 	symlink(t, dest, foreign)
-	want(t, names(build(t, repo, home, ""), home), []string{"conflict ~/.config"})
+	want(t, names(build(t, repo, home, ""), home), []string{"conflict ~/.demo"})
 	res := apply.Run(p, []string{repo})
 	if res.Applied != 0 || len(res.Errors) != 1 {
 		t.Fatalf("expected stale replacement to be refused, got %+v", res)
@@ -1126,7 +1126,7 @@ func TestGroupConfigLinks(t *testing.T) {
 	want(t, names(p, home), []string{"create ~/.work.conf"})
 	write(t, filepath.Join(repo, "work", "mine", "dot-config", "mine", "x"), "x")
 	p = build(t, repo, home, cfg, func(o *buildOpts) { o.Packages = []string{"mine"} })
-	want(t, names(p, home), []string{"create ~/.config"})
+	want(t, names(p, home), []string{"create ~/.config", "create ~/.config/mine"})
 }
 
 func TestTopLevelLinksOnlyWithoutPositionals(t *testing.T) {
@@ -1136,10 +1136,10 @@ func TestTopLevelLinksOnlyWithoutPositionals(t *testing.T) {
 	cfg := "[links]\n\"~/.tool.conf\" = \"tool.conf\""
 
 	p := build(t, repo, home, cfg)
-	want(t, names(p, home), []string{"create ~/.config", "create ~/.tool.conf"})
+	want(t, names(p, home), []string{"create ~/.config", "create ~/.config/a", "create ~/.tool.conf"})
 
 	p = build(t, repo, home, cfg, func(o *buildOpts) { o.Packages = []string{"a"} })
-	want(t, names(p, home), []string{"create ~/.config"})
+	want(t, names(p, home), []string{"create ~/.config", "create ~/.config/a"})
 }
 
 func TestLocalConfigLinkOverride(t *testing.T) {
@@ -1413,22 +1413,22 @@ func TestAdoptFile(t *testing.T) {
 
 func TestAdoptDir(t *testing.T) {
 	repo, home := setup(t)
-	source := filepath.Join(repo, "nvim", "dot-config")
+	source := filepath.Join(repo, "nvim", "dot-demo")
 	// A colliding file and a repo-only file.
 	write(t, filepath.Join(source, "nvim", "init.lua"), "repo init")
 	write(t, filepath.Join(source, "nvim", "only-repo.lua"), "repo only")
 
-	target := filepath.Join(home, ".config")
+	target := filepath.Join(home, ".demo")
 	write(t, filepath.Join(target, "nvim", "init.lua"), "home init")
 	write(t, filepath.Join(target, "extra.conf"), "extra")
 
 	p := build(t, repo, home, "", adoptOpt)
-	want(t, names(p, home), []string{"adopt ~/.config"})
+	want(t, names(p, home), []string{"adopt ~/.demo"})
 	run(t, p, repo)
 
 	info, err := os.Lstat(target)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
-		t.Fatalf("~/.config is not a link: %v %v", info, err)
+		t.Fatalf("~/.demo is not a link: %v %v", info, err)
 	}
 	// The home copy wins on a collision; repo-only files survive.
 	if data, err := os.ReadFile(filepath.Join(source, "nvim", "init.lua")); err != nil || string(data) != "home init" {
@@ -1497,21 +1497,21 @@ func TestAdoptNeverSymlinks(t *testing.T) {
 // shared directory) must not have those links merged over the repo's files.
 func TestAdoptSkipsOwnLinks(t *testing.T) {
 	repo, home := setup(t)
-	write(t, filepath.Join(repo, "a", "dot-config", "app", "a"), "repo a")
-	write(t, filepath.Join(repo, "b", "dot-config", "app", "b"), "repo b")
+	write(t, filepath.Join(repo, "a", "dot-demo", "app", "a"), "repo a")
+	write(t, filepath.Join(repo, "b", "dot-demo", "app", "b"), "repo b")
 	run(t, build(t, repo, home, ""), repo)
 
 	// Package b goes away and the user drops a real file into the real dir.
 	if err := os.RemoveAll(filepath.Join(repo, "b")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(home, ".config", "app", "extra"), "home extra")
+	write(t, filepath.Join(home, ".demo", "app", "extra"), "home extra")
 
 	p := build(t, repo, home, "", adoptOpt)
-	want(t, names(p, home), []string{"adopt ~/.config"})
+	want(t, names(p, home), []string{"adopt ~/.demo"})
 	run(t, p, repo)
 
-	source := filepath.Join(repo, "a", "dot-config", "app")
+	source := filepath.Join(repo, "a", "dot-demo", "app")
 	info, err := os.Lstat(filepath.Join(source, "a"))
 	if err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("repo file replaced: %v %v", info, err)
@@ -1525,8 +1525,8 @@ func TestAdoptSkipsOwnLinks(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(source, "extra")); err != nil || string(data) != "home extra" {
 		t.Fatalf("extra = %q %v, want it adopted", data, err)
 	}
-	if got, want := resolved(t, filepath.Join(home, ".config")), resolved(t, filepath.Join(repo, "a", "dot-config")); got != want {
-		t.Fatalf("~/.config resolves to %s, want %s", got, want)
+	if got, want := resolved(t, filepath.Join(home, ".demo")), resolved(t, filepath.Join(repo, "a", "dot-demo")); got != want {
+		t.Fatalf("~/.demo resolves to %s, want %s", got, want)
 	}
 	p = build(t, repo, home, "")
 	if p.HasChanges() || p.HasConflicts() {

@@ -103,17 +103,17 @@ func TestConvergeMigratesOrRemovesUnselectedFold(t *testing.T) {
 	for _, deployNew := range []bool{false, true} {
 		t.Run(fmt.Sprint(deployNew), func(t *testing.T) {
 			repo, home := setup(t)
-			write(t, filepath.Join(repo, "extras", "old", "dot-config", "old", "file"), "old")
+			write(t, filepath.Join(repo, "extras", "old", "dot-demo", "old", "file"), "old")
 			run(t, build(t, repo, home, "[optional.extras]", func(o *buildOpts) { o.With = []string{"extras"} }), repo)
-			target := filepath.Join(home, ".config")
+			target := filepath.Join(home, ".demo")
 			_ = readlink(t, target)
 			if deployNew {
-				write(t, filepath.Join(repo, "base", "dot-config", "new", "file"), "new")
+				write(t, filepath.Join(repo, "base", "dot-demo", "new", "file"), "new")
 			}
 			const cfg = "shared = ['~/.config']\n[optional.extras]"
 			if deployNew {
 				p := build(t, repo, home, cfg, func(o *buildOpts) { o.Packages = []string{"base"} })
-				want(t, names(p, home), []string{"conflict ~/.config"})
+				want(t, names(p, home), []string{"conflict ~/.demo"})
 				_ = readlink(t, target)
 			}
 			run(t, build(t, repo, home, cfg), repo)
@@ -187,12 +187,12 @@ func TestConvergeRejectsOverlappingAutomaticGroups(t *testing.T) {
 
 func TestRefoldRejectsNewManagedLinkAfterPlanning(t *testing.T) {
 	repo, home := setup(t)
-	src := filepath.Join(repo, "demo", "dot-config", "app", "item")
+	src := filepath.Join(repo, "demo", "dot-demo", "app", "item")
 	write(t, src, "repo item")
-	target := filepath.Join(home, ".config")
+	target := filepath.Join(home, ".demo")
 	mkdir(t, target)
 	p := build(t, repo, home, "")
-	want(t, names(p, home), []string{"replace ~/.config"})
+	want(t, names(p, home), []string{"replace ~/.demo"})
 	// A newly installed link is not authorized by the already-previewed plan.
 	path := filepath.Join(target, "app", "item")
 	symlink(t, src, path)

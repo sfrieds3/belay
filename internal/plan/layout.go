@@ -793,6 +793,12 @@ func (l *layout) decideReal() error {
 			l.real[target] = true
 		}
 	}
+	// The fixed parents, only where a package puts a directory there.
+	for target, n := range l.nodes {
+		if _, ok := l.alwaysRealMode(target); ok && n.isDir && !n.config {
+			l.real[target] = true
+		}
+	}
 	// Rule 3a: .belay-shared markers.
 	for target, n := range l.nodes {
 		if n.isDir && n.marker {
@@ -879,7 +885,9 @@ func (l *layout) markShared(entry string) bool {
 			l.real[target] = true
 			return true
 		}
-		return false
+		// A listed parent is already real, so naming it is never an error.
+		_, listed := l.alwaysRealMode(target)
+		return listed && l.nodes[target] == nil
 	}
 	found := false
 	for target, n := range l.nodes {
