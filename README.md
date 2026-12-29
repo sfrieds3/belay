@@ -21,6 +21,12 @@ go install github.com/sfrieds3/belay/cmd/belay@latest
 
 Binaries for macOS and Linux are on the [releases page](https://github.com/sfrieds3/belay/releases/latest).
 
+`belay skill` installs the agent skill bundled in the binary, so no checkout is needed. It writes to `~/.agents/skills` by default; `--claude`, `--pi` or `--all` choose other places, and `--local` uses the current git repo instead of home. After upgrading, run it with `--overwrite` to replace the old copy.
+
+```sh
+belay skill --agents --claude
+```
+
 ## Quick start
 
 ```sh

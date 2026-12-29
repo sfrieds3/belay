@@ -64,6 +64,18 @@ Exit codes:
 Usage:
   belay completion (zsh|bash|fish)
 `},
+	{"skill", "agents claude pi all local overwrite", `belay skill installs the agent skill bundled in the binary.
+
+Usage:
+  belay skill [flags]
+
+It writes to ~/.agents/skills unless you name other places. A skill that
+differs is replaced only with --overwrite.
+
+Exit codes:
+  0  installed, or already there
+  2  errors
+`},
 	{"diff", repoFlags + "home with no-prune adopt backup quiet", `belay diff shows what a deploy would change in each file, as unified diffs.
 It changes nothing.
 
