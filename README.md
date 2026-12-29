@@ -1,11 +1,13 @@
 # belay
 
-<img src=".github/belay-avatar.svg" width="144" height="144" alt="Mint climbing carabiner clipped to an orange rope">
+<p align="center"><img src=".github/belay-avatar.svg" width="128" height="128" alt="Mint climbing carabiner clipped to an orange rope"></p>
 
-[![CI](https://github.com/sfrieds3/belay/actions/workflows/ci.yml/badge.svg)](https://github.com/sfrieds3/belay/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/sfrieds3/belay)](https://github.com/sfrieds3/belay/releases/latest)
-[![Go](https://img.shields.io/github/go-mod/go-version/sfrieds3/belay?logo=go)](https://go.dev)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+<p align="center">
+  <a href="https://github.com/sfrieds3/belay/actions/workflows/ci.yml"><img src="https://github.com/sfrieds3/belay/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/sfrieds3/belay/releases/latest"><img src="https://img.shields.io/github/v/release/sfrieds3/belay" alt="Latest release"></a>
+  <a href="https://go.dev"><img src="https://img.shields.io/github/go-mod/go-version/sfrieds3/belay?logo=go" alt="Go version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/sfrieds3/belay" alt="License"></a>
+</p>
 
 belay links your dotfiles into your home directory. Your repo's folders decide what goes where, so there is no list of links to maintain. It replaces GNU Stow.
 
