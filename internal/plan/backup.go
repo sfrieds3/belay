@@ -11,6 +11,7 @@ import (
 func (p *planner) backupConflict(link linkEntry, info fs.FileInfo, detail string) (*Action, error) {
 	a := &Action{Type: Conflict, Target: link.target, Detail: detail}
 	if !p.backup || !(info.Mode().IsRegular() || info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+		a.Blockage = p.occupant(link, info)
 		return a, nil
 	}
 	if pathWithin(link.source, link.target) {

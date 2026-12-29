@@ -475,6 +475,9 @@ func formatAction(a plan.Action, home string, p painter) string {
 		symbol = string(a.Type)
 	}
 	line := p.marker(symbol) + " " + target
+	if a.IsConflict() && a.Blockage != nil {
+		return line + formatBlockage(a, home, p)
+	}
 	switch a.Type {
 	case plan.Create, plan.Relink, plan.Replace, plan.Adopt, plan.Backup:
 		if a.Source != "" {

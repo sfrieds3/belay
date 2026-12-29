@@ -66,6 +66,9 @@ type Action struct {
 	// Mode is the permission bits of a directory a Create or Migrate makes;
 	// zero means the default.
 	Mode fs.FileMode
+	// Blockage explains a Conflict at a wanted path. It is nil for conflicts
+	// that are not about placing a link or directory.
+	Blockage *Blockage
 	// BackupPath is the destination of the displaced entry for a Backup action.
 	BackupPath string
 	// RenderFailed distinguishes a failed render from a placement conflict.
@@ -393,10 +396,14 @@ func (p *planner) placementActions() ([]Action, error) {
 			dirActions = append(dirActions, a)
 		case dirForeign:
 			p.blocked[dir] = true
-			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "directory is a symlink not managed by belay"})
+			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "directory is a symlink not managed by belay", Blockage: &Blockage{
+				Found: foreignSymlink(dir), Fix: "check where it points, then move the symlink aside", Holds: p.holds(dir),
+			}})
 		case dirFile:
 			p.blocked[dir] = true
-			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "path is not a directory"})
+			dirActions = append(dirActions, Action{Type: Conflict, Target: dir, Detail: "path is not a directory", Blockage: &Blockage{
+				Found: "real file", Fix: "move it aside", Holds: p.holds(dir),
+			}})
 		}
 	}
 
@@ -444,6 +451,9 @@ func (p *planner) placementActions() ([]Action, error) {
 				} else {
 					p.adopting[a.Target] = true
 				}
+			}
+			if a.IsConflict() {
+				p.explain(a, link)
 			}
 			linkActions = append(linkActions, *a)
 		}
@@ -749,7 +759,7 @@ func deferFailedPlacements(actions []Action, failed map[string]bool) []Action {
 		if a.Type == Migrate && deferCleanup(a, failed) {
 			deferred[a.Target] = true
 		}
-		if a.Source == "" || !underFailedRender(a.Source, failed) {
+		if a.IsConflict() || a.Source == "" || !underFailedRender(a.Source, failed) {
 			continue
 		}
 		deferred[a.Target] = true

@@ -69,7 +69,7 @@ with = ["demo"]
 	}
 	localConfig(t, base)
 	out = cli(2, "-n")
-	if !strings.Contains(out, "! ~/.local/bin/demo (symlink not managed by belay:") || !strings.Contains(out, "move the symlink aside") {
+	if !strings.Contains(out, "! ~/.local/bin/demo") || !strings.Contains(out, "not managed by belay") || !strings.Contains(out, "move the symlink aside") {
 		t.Fatalf("removed override should explain how to resolve the conflict: %s", out)
 	}
 }
