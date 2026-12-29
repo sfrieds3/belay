@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/sfrieds3/belay/compare/v0.17.0...v0.18.0) (2026-12-29)
+
+
+### Features
+
+* **skill:** add belay skill to install the agent skill ([#110](https://github.com/sfrieds3/belay/issues/110)) ([fa03f33](https://github.com/sfrieds3/belay/commit/fa03f338267123c7eb4d9d5028ca01acd886dabd))
+
 ## [0.17.0](https://github.com/sfrieds3/belay/compare/v0.16.0...v0.17.0) (2026-12-24)
 
 
