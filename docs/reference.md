@@ -22,6 +22,7 @@ Commands:
   render TARGET|PACKAGE...   print what templates deploy
   vars                       list template variables
   completion SHELL           print a completion script (zsh, bash, fish)
+  skill                      install the bundled agent skill
 
 What to deploy:
   -C, --dir DIR              use this repo (repeatable)
@@ -54,6 +55,14 @@ To deploy a package named like a command, use --, as in belay -- status.
 ```
 
 Flags can go before or after the command and names. A flag the command does not use is an error.
+
+## belay skill
+
+`belay skill` installs the agent skill bundled in the binary, so no checkout is needed. It writes to `~/.agents/skills` by default; `--claude`, `--pi` or `--all` choose other places, and `--local` uses the current git repo instead of home. After upgrading, run it with `--overwrite` to replace the old copy.
+
+```sh
+belay skill --agents --claude
+```
 
 ## Config files
 

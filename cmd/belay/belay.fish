@@ -28,7 +28,7 @@ function __belay_parse
                 continue
             end
         end
-        if test $literal -eq 0 -a $cmd = deploy -a $npos -eq 0; and contains -- $w init add completion diff status doctor unlink render vars
+        if test $literal -eq 0 -a $cmd = deploy -a $npos -eq 0; and contains -- $w init add completion skill diff status doctor unlink render vars
             set cmd $w
         else
             set npos (math $npos + 1)
@@ -55,7 +55,7 @@ function __belay_add_npos
 end
 
 function __belay_wants_names
-    if __belay_is unlink doctor vars completion init
+    if __belay_is unlink doctor vars completion init skill
         return 1
     end
     if __belay_is add
@@ -66,12 +66,12 @@ function __belay_wants_names
 end
 
 # Keep in step with the command table in commands.go.
-complete -c belay -s C -l dir -n 'not __belay_is completion init' -d 'repo root' -r -a '(__fish_complete_directories)'
-complete -c belay -l home -n 'not __belay_is completion init' -d 'target home' -r -a '(__fish_complete_directories)'
+complete -c belay -s C -l dir -n 'not __belay_is completion init skill' -d 'repo root' -r -a '(__fish_complete_directories)'
+complete -c belay -l home -n 'not __belay_is completion init skill' -d 'target home' -r -a '(__fish_complete_directories)'
 complete -c belay -s w -l with -n '__belay_is deploy diff status render' -d 'add an optional group to the selection' -r -a '(belay --names 2>/dev/null; echo all)'
-complete -c belay -s p -l profile -n 'not __belay_is completion' -d 'active profile' -r
-complete -c belay -l local-config -n 'not __belay_is completion' -d 'local config file' -r -F
-complete -c belay -l no-local -n 'not __belay_is completion init' -d 'skip the local config'
+complete -c belay -s p -l profile -n 'not __belay_is completion skill' -d 'active profile' -r
+complete -c belay -l local-config -n 'not __belay_is completion skill' -d 'local config file' -r -F
+complete -c belay -l no-local -n 'not __belay_is completion init skill' -d 'skip the local config'
 complete -c belay -l no-foreign -n '__belay_is doctor' -d 'hide foreign links'
 complete -c belay -s n -l check -n '__belay_is deploy init add unlink' -d 'dry run: print the plan'
 complete -c belay -l no-prune -n '__belay_is deploy diff status' -d 'do not remove stale links'
@@ -82,14 +82,21 @@ complete -c belay -l json -n '__belay_is deploy unlink render vars' -d 'print th
 complete -c belay -l diff -n '__belay_is render' -d 'show a diff instead of the rendered file'
 complete -c belay -l show -n '__belay_is vars' -d 'show variable values'
 complete -c belay -l names -n '__belay_is deploy unlink' -d 'print package and group names'
-complete -c belay -l color -n 'not __belay_is completion init' -d 'color output' -r -a 'auto always never'
-complete -c belay -l version -n 'not __belay_is completion init' -d 'print the version'
+complete -c belay -l color -n 'not __belay_is completion init skill' -d 'color output' -r -a 'auto always never'
+complete -c belay -l version -n 'not __belay_is completion init skill' -d 'print the version'
 complete -c belay -s h -l help -d 'show help'
 
 complete -c belay -f -n __belay_needs_command -a init -d 'record a dotfiles repo in the local config'
 complete -c belay -f -n '__belay_is init' -a '(__fish_complete_directories)'
 complete -c belay -f -n __belay_needs_command -a add -d 'move a file into a package and link it'
 complete -c belay -f -n __belay_needs_command -a completion -d 'print a shell completion script'
+complete -c belay -f -n __belay_needs_command -a skill -d 'install the bundled agent skill'
+complete -c belay -l agents -n '__belay_is skill' -d 'install in .agents/skills'
+complete -c belay -l claude -n '__belay_is skill' -d 'install in .claude/skills'
+complete -c belay -l pi -n '__belay_is skill' -d 'install for Pi'
+complete -c belay -l all -n '__belay_is skill' -d 'install in all three'
+complete -c belay -l local -n '__belay_is skill' -d 'install in the current git repo'
+complete -c belay -l overwrite -n '__belay_is skill' -d 'replace a skill that differs'
 complete -c belay -f -n __belay_needs_command -a diff -d 'show plan changes as content diffs'
 complete -c belay -f -n __belay_needs_command -a status -d 'inspect deployed links without changing files'
 complete -c belay -f -n __belay_needs_command -a doctor -d 'report layout problems without changing files'

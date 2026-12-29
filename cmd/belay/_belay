@@ -14,6 +14,7 @@ _belay() {
     'init:record a dotfiles repo in the local config'
     'add:move a file into a package and link it'
     'completion:print a shell completion script'
+    'skill:install the bundled agent skill'
     'diff:show plan changes as content diffs'
     'status:inspect deployed links without changing files'
     'doctor:report layout problems without changing files'
@@ -47,6 +48,7 @@ _belay() {
     init) flags=(-p --profile --local-config -n --check --help) ;;
     add) flags=($common -n --check -q --quiet) ;;
     completion) flags=(--help) ;;
+    skill) flags=(--agents --claude --pi --all --local --overwrite --help) ;;
     diff) flags=($common -w --with --no-prune --adopt --backup -q --quiet) ;;
     status) flags=($common -w --with --no-prune -q --quiet) ;;
     doctor) flags=($common -q --quiet --no-foreign) ;;
@@ -76,7 +78,7 @@ _belay() {
   case $cmd in
     completion) _values 'shell' zsh bash fish; return ;;
     init) _directories; return ;;
-    doctor|vars) return ;;
+    doctor|vars|skill) return ;;
     add) (( npos == 0 )) && { _files; return } ;;
     unlink) names=(${(f)"$(belay unlink --names 2>/dev/null)"}) ;;
   esac

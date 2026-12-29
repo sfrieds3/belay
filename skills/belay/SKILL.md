@@ -125,6 +125,7 @@ Use `~/...` or absolute paths for local sources; only repo sources can be repo-r
 
 ## Guardrails
 
+- `belay skill` installs or updates this skill (`--claude`, `--pi`, `--all`; `--overwrite` after upgrading belay). Run it only when the user asks.
 - Show the `-n` plan before writing to a user's home or editing their config.
 - A real file or foreign symlink at a target is a conflict: belay will not
   touch it. Ask the user to move it aside.

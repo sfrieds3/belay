@@ -15,6 +15,8 @@ import (
 	"github.com/sfrieds3/belay/internal/apply"
 	"github.com/sfrieds3/belay/internal/manifest"
 	"github.com/sfrieds3/belay/internal/plan"
+	"github.com/sfrieds3/belay/internal/skill"
+	"github.com/sfrieds3/belay/skills"
 )
 
 // version is set at release time with -X main.version.
@@ -49,6 +51,7 @@ Commands:
   render TARGET|PACKAGE...   print what templates deploy
   vars                       list template variables
   completion SHELL           print a completion script (zsh, bash, fish)
+  skill                      install the bundled agent skill
 
 What to deploy:
   -C, --dir DIR              use this repo (repeatable)
@@ -141,6 +144,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var diffOutput, showValues bool
 	fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
 	fs.BoolVar(&showValues, "show", false, "show values (they may be secrets)")
+	var skillOptions skill.Options
+	fs.BoolVar(&skillOptions.Agents, "agents", false, "install in .agents/skills (default)")
+	fs.BoolVar(&skillOptions.Claude, "claude", false, "install in .claude/skills")
+	fs.BoolVar(&skillOptions.Pi, "pi", false, "install in Pi's skills folder")
+	fs.BoolVar(&skillOptions.All, "all", false, "install in all three")
+	fs.BoolVar(&skillOptions.Local, "local", false, "install in the current git repo, not home")
+	fs.BoolVar(&skillOptions.Overwrite, "overwrite", false, "replace a skill that differs")
 
 	cmd, args, err := parseArgs(fs, args)
 	if err != nil {
@@ -168,6 +178,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if command == "completion" {
 		if err := cmdCompletion(args, stdout); err != nil {
+			fmt.Fprintf(stderr, "belay: %v\n", err)
+			return 2
+		}
+		return 0
+	}
+	if command == "skill" {
+		if len(args) > 0 {
+			printHelp(stderr, fs, cmd)
+			return 2
+		}
+		if err := skill.Install(stdout, "belay", skills.Skill, skillOptions); err != nil {
 			fmt.Fprintf(stderr, "belay: %v\n", err)
 			return 2
 		}

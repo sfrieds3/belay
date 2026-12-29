@@ -26,7 +26,7 @@ _belay() {
       esac
     fi
     if [[ -z $literal && -z $cmd ]] && (( npos == 0 )) &&
-      [[ " init add completion diff status doctor unlink render vars " == *" $w "* ]]; then
+      [[ " init add completion skill diff status doctor unlink render vars " == *" $w "* ]]; then
       cmd=$w
     else
       (( npos++ ))
@@ -40,6 +40,7 @@ _belay() {
     init) flags="-p --profile --local-config -n --check --help" ;;
     add) flags="$common -n --check -q --quiet" ;;
     completion) flags="--help" ;;
+    skill) flags="--agents --claude --pi --all --local --overwrite --help" ;;
     diff) flags="$common -w --with --no-prune --adopt --backup -q --quiet" ;;
     status) flags="$common -w --with --no-prune -q --quiet" ;;
     doctor) flags="$common -q --quiet --no-foreign" ;;
@@ -65,7 +66,7 @@ _belay() {
   case $cmd in
     completion) COMPREPLY=($(compgen -W "zsh bash fish" -- "$cur")); return ;;
     init) COMPREPLY=($(compgen -d -- "$cur")); return ;;
-    doctor|vars) return ;;
+    doctor|vars|skill) return ;;
     add)
       if (( npos == 0 )); then
         COMPREPLY=($(compgen -f -- "$cur"))
@@ -76,7 +77,7 @@ _belay() {
     *) names=$(belay --names 2>/dev/null) ;;
   esac
   if [[ -z $cmd && -z $literal ]] && (( npos == 0 )); then
-    names="init add completion diff status doctor unlink render vars $names"
+    names="init add completion skill diff status doctor unlink render vars $names"
   fi
   COMPREPLY=($(compgen -W "$names" -- "$cur"))
 }
