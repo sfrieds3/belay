@@ -17,6 +17,7 @@ Commands:
   add PATH PACKAGE           move a file from home into a package and link it
   unlink PACKAGE|GROUP...    remove the links of packages or groups
   status [PACKAGE|GROUP...]  show installed links and what would change
+  which PATH                 report which package or config link places a path
   diff [PACKAGE|GROUP...]    show content changes as diffs
   doctor                     check every package for problems
   render TARGET|PACKAGE...   print what templates deploy
@@ -48,7 +49,8 @@ Output:
 
 Exit codes:
   0  ok
-  1  changes pending (-n), drift (status), or problems found (doctor)
+  1  changes pending (-n), drift (status), problems found (doctor), or nothing
+     places the path (which)
   2  conflicts or errors
 
 Run belay COMMAND --help for a command's flags and details.
@@ -142,6 +144,7 @@ Color is on in a terminal. Use `--color always` or `--color never` to override t
 | `belay`, `add`, `unlink` | Done, or nothing to do | Would change something (`-n`) | Conflicts or errors |
 | `init` | Recorded, or already there | Would record (`-n`) | Errors, or an edit to make by hand |
 | `status` | In sync | Drift, dangling links, or missing link sources | Conflicts or errors |
+| `which` | A package or config link places it | Nothing places it | Errors |
 | `diff` | Done, with or without differences | | Conflicts or errors |
 | `doctor` | No problems | Problems found | Invalid usage, or no repo to check |
 | `render`, `vars`, `completion` | Done | | Errors |
@@ -153,6 +156,12 @@ Color is on in a terminal. Use `--color always` or `--color never` to override t
 `belay doctor` checks every package and group, not only the ones this machine deploys. It reports config and variable errors, files claimed twice, broken templates, blocked paths, foreign and dangling links, and leftover rendered files. It does not report links you just haven't deployed yet. `--no-foreign` hides links belay does not manage.
 
 Both are read-only.
+
+## belay which
+
+`belay which PATH` reports who places a path: the repo and package, or the config link, and the source it points at. PATH is absolute, relative to the current directory, or `~/...`.
+
+The answer comes from the full layout, so it covers every package of every repo in the run, selected or not, and config links, generated templates and local `[links]` entries as well as plain package entries. A path below a linked directory reports that directory and the source the path resolves to. A path no package or config link places is reported as `foreign` (a link belay did not make) or `unmanaged` (a real file or directory), and exits 1. It is read-only and accepts the same `-C`, `-p` and `--home` as a deploy.
 
 ## JSON
 

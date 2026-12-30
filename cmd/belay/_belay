@@ -17,6 +17,7 @@ _belay() {
     'skill:install the bundled agent skill'
     'diff:show plan changes as content diffs'
     'status:inspect deployed links without changing files'
+    'which:report which package or config link places a path'
     'doctor:report layout problems without changing files'
     'unlink:remove deployed package or group links'
     'render:print rendered templates without writing'
@@ -51,6 +52,7 @@ _belay() {
     skill) flags=(--agents --claude --pi --all --local --overwrite --help) ;;
     diff) flags=($common -w --with --no-prune --adopt --backup -q --quiet --show) ;;
     status) flags=($common -w --with --no-prune -q --quiet --show) ;;
+    which) flags=($common) ;;
     doctor) flags=($common -q --quiet --no-foreign) ;;
     unlink) flags=($common -n --check -q --quiet --json --names) ;;
     render) flags=($common -w --with --json --diff --show) ;;
@@ -78,6 +80,7 @@ _belay() {
   case $cmd in
     completion) _values 'shell' zsh bash fish; return ;;
     init) _directories; return ;;
+    which) _files; return ;;
     doctor|vars|skill) return ;;
     add) (( npos == 0 )) && { _files; return } ;;
     unlink) names=(${(f)"$(belay unlink --names 2>/dev/null)"}) ;;
