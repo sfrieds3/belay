@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/sfrieds3/belay/compare/v0.18.0...v0.19.0) (2026-12-30)
+
+
+### Features
+
+* **cli:** explain what each conflict wanted and found ([#112](https://github.com/sfrieds3/belay/issues/112)) ([2644670](https://github.com/sfrieds3/belay/commit/26446703f1498cc87f45352ed8bab699c9a27460))
+
 ## [0.18.0](https://github.com/sfrieds3/belay/compare/v0.17.0...v0.18.0) (2026-12-29)
 
 
