@@ -46,6 +46,39 @@ func TestRenderCommand(t *testing.T) {
 		t.Fatalf("render --diff after deploy = %d %q, want no diff", code, out)
 	}
 
+	// An edit through the link shows in diff, under its conflict.
+	target := filepath.Join(home, ".gitconfig")
+	write(t, target, "email = local@example.com\n")
+	code, out, _ = exec(t, append([]string{"diff"}, common...)...)
+	if code != 2 || !strings.Contains(out, "-email = local@example.com\n+email = repo@example.com") {
+		t.Fatalf("diff after edit = %d %q", code, out)
+	}
+	code, out, _ = exec(t, append([]string{"diff", "-q"}, common...)...)
+	if code != 2 || out != "" {
+		t.Fatalf("diff -q after edit = %d %q, want silence", code, out)
+	}
+
+	// A file saved over the link is what render --diff compares.
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	write(t, target, "email = replaced@example.com\n")
+	code, out, _ = exec(t, append([]string{"render", "--diff"}, append(common, "~/.gitconfig")...)...)
+	if code != 0 || !strings.Contains(out, "-email = replaced@example.com") {
+		t.Fatalf("render --diff with a replaced link = %d %q", code, out)
+	}
+
+	// With the template gone, diff shows the edit that would be lost.
+	if err := os.Remove(filepath.Join(repo, "git", "dot-gitconfig.tmpl")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "git", "dot-other"), "")
+	code, out, _ = exec(t, append([]string{"diff"}, common...)...)
+	if code != 2 || !strings.Contains(out, "-email = local@example.com") {
+		t.Fatalf("diff with the template gone = %d %q", code, out)
+	}
+	write(t, filepath.Join(repo, "git", "dot-gitconfig.tmpl"), "email = {{ .Vars.personal.email }}\n")
+
 	code, _, errs = exec(t, append([]string{"render"}, append(common, "~/.nope")...)...)
 	if code != 2 || !strings.Contains(errs, "no template deploys to") {
 		t.Fatalf("render unknown = %d %q", code, errs)

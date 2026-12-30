@@ -105,7 +105,11 @@ func actionContents(a plan.Action) (old, new contentTree, ok bool, err error) {
 			new[rel] = data
 		}
 		return old, new, true, nil
-	case plan.Render:
+	case plan.Render, plan.Conflict:
+		// The only conflict with content to show is edited template output.
+		if a.Type == plan.Conflict && !a.Edited {
+			break
+		}
 		if old, _, err = readContent(a.Target); err != nil {
 			return nil, nil, false, err
 		}
@@ -201,6 +205,14 @@ func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options
 			switch {
 			case !quiet:
 				fmt.Fprintln(stdout, formatAction(a, home, out))
+				old, new, ok, err := actionContents(a)
+				if err != nil {
+					fail(err.Error())
+					return 2
+				}
+				if ok {
+					writeDiff(stdout, out, treeDiff(a.Target, home, old, new))
+				}
 			case a.RenderFailed:
 				fail(a.Detail)
 			}

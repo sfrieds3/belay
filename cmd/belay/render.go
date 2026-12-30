@@ -75,11 +75,17 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 			fmt.Fprintf(stdout, "==> %s <==\n", plan.Abbrev(t.Target, home))
 		}
 		if diff {
-			old, err := os.ReadFile(t.Generated)
+			// A real file at the target, such as one an editor saved over the
+			// link, is what the user has; otherwise compare the generated file.
+			current := t.Generated
+			if info, err := os.Lstat(t.Target); err == nil && info.Mode().IsRegular() {
+				current = t.Target
+			}
+			old, err := os.ReadFile(current)
 			if err != nil && !os.IsNotExist(err) {
 				return err
 			}
-			fmt.Fprint(stdout, lineDiff(plan.Abbrev(t.Generated, home), string(old), string(t.Content)))
+			fmt.Fprint(stdout, lineDiff(plan.Abbrev(current, home), string(old), string(t.Content)))
 			continue
 		}
 		if _, err := stdout.Write(t.Content); err != nil {

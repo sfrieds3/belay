@@ -77,7 +77,8 @@ Exit codes:
   2  errors
 `},
 	{"diff", repoFlags + "home with no-prune adopt backup quiet", `belay diff shows what a deploy would change in each file, as unified diffs.
-It changes nothing.
+A generated template file you edited is a conflict, shown with the diff back
+to what the template renders. It changes nothing.
 
 Usage:
   belay diff [flags] [PACKAGE|GROUP...]
@@ -127,7 +128,8 @@ Usage:
   belay render [flags] TARGET|PACKAGE...
 
 TARGET is a deployed path (~/... or absolute). PACKAGE prints every template
-in that package.
+in that package. --diff compares with the file at TARGET if it is a regular
+file, else with the generated copy.
 `},
 	{"vars", repoFlags + "home json show", `belay vars lists the variables templates can use. Values are hidden unless you
 pass --show.

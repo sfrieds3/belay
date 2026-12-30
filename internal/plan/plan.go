@@ -73,8 +73,13 @@ type Action struct {
 	BackupPath string
 	// RenderFailed distinguishes a failed render from a placement conflict.
 	RenderFailed bool
+	// Edited marks a conflict over generated output changed since belay wrote
+	// it.
+	Edited bool
 	// Files is a Render action's desired directory content, keyed by path
-	// relative to Target. It is never serialized.
+	// relative to Target. On an Edited conflict it holds what would replace
+	// the file, keyed by "", and is empty if the template is gone. It is
+	// never serialized.
 	Files map[string]RenderFile
 	// Package is the package whose deployment this action changes, if any.
 	Package string
