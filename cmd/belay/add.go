@@ -97,7 +97,7 @@ func cmdAdd(path, pkg string, opts addOptions, stdout, stderr io.Writer, out, er
 	for i, r := range runs {
 		specs[i] = plan.RepoSpec{Root: r.Root, Config: r.Config}
 	}
-	vars, err := loadVars(roots, localConfig, noLocal)
+	vars, _, err := loadVars(roots, localConfig, noLocal)
 	if err != nil {
 		return fail(err.Error())
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sfrieds3/belay/internal/manifest"
+	"github.com/sfrieds3/belay/internal/render"
 )
 
 // ActionType is what a plan wants to do with one path.
@@ -137,6 +138,8 @@ type Options struct {
 	Pending *Pending
 	// Vars are the merged template variable sets (.Vars in a template).
 	Vars map[string]map[string]any
+	// Secrets names the keys of Vars to keep out of diffs.
+	Secrets render.Secrets
 }
 
 // Plan is an ordered set of actions.

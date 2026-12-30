@@ -4,11 +4,13 @@ package render
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -49,17 +51,24 @@ func Machine(home string) Context {
 // by key recursively, and scalars or arrays are replaced whole. A missing
 // directory is empty.
 func LoadVars(dirs ...string) (map[string]map[string]any, error) {
+	sets, _, err := loadVars(nil, dirs)
+	return sets, err
+}
+
+// LoadSecrets is LoadVars that also names the keys read from secret files.
+func LoadSecrets(dirs ...string) (map[string]map[string]any, Secrets, error) {
 	return loadVars(nil, dirs)
 }
 
 // CheckVars loads all valid sets while reporting every unreadable or invalid input.
 func CheckVars(report func(error), dirs ...string) map[string]map[string]any {
-	sets, _ := loadVars(report, dirs)
+	sets, _, _ := loadVars(report, dirs)
 	return sets
 }
 
-func loadVars(report func(error), dirs []string) (map[string]map[string]any, error) {
+func loadVars(report func(error), dirs []string) (map[string]map[string]any, Secrets, error) {
 	sets := map[string]map[string]any{}
+	var secrets Secrets
 	for _, dir := range dirs {
 		if dir == "" {
 			continue
@@ -70,17 +79,21 @@ func loadVars(report func(error), dirs []string) (map[string]map[string]any, err
 				continue
 			}
 			if report == nil {
-				return nil, err
+				return nil, nil, err
 			}
 			report(err)
 			continue
 		}
+		// Secret files merge last, so they win over plain ones beside them.
+		slices.SortStableFunc(entries, func(a, b os.DirEntry) int {
+			return cmp.Compare(secretRank(a.Name()), secretRank(b.Name()))
+		})
 		for _, e := range entries {
 			file := e.Name()
 			if e.IsDir() || !strings.HasSuffix(file, ".toml") {
 				continue
 			}
-			set := strings.TrimSuffix(file, ".toml")
+			set, secret := strings.CutSuffix(strings.TrimSuffix(file, ".toml"), secretSuffix)
 			if set == "" {
 				continue
 			}
@@ -88,7 +101,7 @@ func loadVars(report func(error), dirs []string) (map[string]map[string]any, err
 			values, err := readVarSet(path)
 			if err != nil {
 				if report == nil {
-					return nil, err
+					return nil, nil, err
 				}
 				report(err)
 				continue
@@ -97,9 +110,19 @@ func loadVars(report func(error), dirs []string) (map[string]map[string]any, err
 				sets[set] = map[string]any{}
 			}
 			merge(sets[set], values)
+			if secret {
+				secrets.add([]string{set}, values)
+			}
 		}
 	}
-	return sets, nil
+	return sets, secrets, nil
+}
+
+func secretRank(file string) int {
+	if strings.HasSuffix(file, secretSuffix+".toml") {
+		return 1
+	}
+	return 0
 }
 
 func readVarSet(path string) (map[string]any, error) {

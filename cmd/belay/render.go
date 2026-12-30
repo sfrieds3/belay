@@ -15,8 +15,8 @@ import (
 )
 
 // loadVars reads the repo defaults and local overrides for a run.
-func loadVars(roots []string, localConfig string, noLocal bool) (map[string]map[string]any, error) {
-	return render.LoadVars(varsDirs(roots, localConfig, noLocal)...)
+func loadVars(roots []string, localConfig string, noLocal bool) (map[string]map[string]any, render.Secrets, error) {
+	return render.LoadSecrets(varsDirs(roots, localConfig, noLocal)...)
 }
 
 // varsDirs returns the template variable directories: every repo's committed
@@ -43,7 +43,7 @@ type jsonTemplate struct {
 
 // cmdRender prints the rendered templates named by args: a target path
 // (~/... or absolute) or a package name. It writes nothing.
-func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, diff, asJSON bool) error {
+func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, diff, asJSON bool, red *plan.Redactor) error {
 	if len(args) == 0 {
 		return fmt.Errorf("render requires a target or package name")
 	}
@@ -85,7 +85,9 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 			if err != nil && !os.IsNotExist(err) {
 				return err
 			}
-			fmt.Fprint(stdout, lineDiff(plan.Abbrev(current, home), string(old), string(t.Content)))
+			fmt.Fprint(stdout, lineDiff(plan.Abbrev(current, home), string(old), string(t.Content), func(line string) string {
+				return red.Line(t.Target, line)
+			}))
 			continue
 		}
 		if _, err := stdout.Write(t.Content); err != nil {

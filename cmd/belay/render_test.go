@@ -7,6 +7,67 @@ import (
 	"testing"
 )
 
+func TestSecretsAreRedactedInDiffs(t *testing.T) {
+	repo, home := setupCLI(t)
+	common := []string{"-C", repo, "--home", home}
+	vars := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "belay", "vars")
+	// The secret file wins over the plain one beside it.
+	write(t, filepath.Join(vars, "demo.toml"), "name = \"box\"\ntoken = \"placeholder\"\n")
+	write(t, filepath.Join(vars, "demo.secret.toml"), "token = \"new-secret\"\n")
+	tmpl := filepath.Join(repo, "git", "dot-demorc.tmpl")
+	write(t, tmpl, "name = {{ .Vars.demo.name }}\ntoken = {{ .Vars.demo.token }}\n")
+	if code, _, errs := exec(t, common...); code != 0 {
+		t.Fatalf("deploy = %d %q", code, errs)
+	}
+	target := filepath.Join(home, ".demorc")
+	// An older value, reformatted, as a tool that rewrites the file leaves it.
+	write(t, target, "name = box\n\ttoken=old-secret\ncopy = new-secret\n")
+
+	for _, args := range [][]string{nil, {"-n"}, {"status"}, {"diff"}, {"render", "--diff", "git"}} {
+		_, out, _ := exec(t, append(common, args...)...)
+		if strings.Contains(out, "old-secret") || strings.Contains(out, "new-secret") {
+			t.Fatalf("%v printed a secret: %q", args, out)
+		}
+		if !strings.Contains(out, "-\ttoken=<redacted>") || !strings.Contains(out, "+token = <redacted>") || !strings.Contains(out, "name = box") {
+			t.Fatalf("%v = %q", args, out)
+		}
+		_, out, _ = exec(t, append(append(common, "--show"), args...)...)
+		if !strings.Contains(out, "old-secret") || !strings.Contains(out, "new-secret") {
+			t.Fatalf("%v --show = %q", args, out)
+		}
+	}
+
+	_, out, _ := exec(t, append(common, "render", "~/.demorc")...)
+	if !strings.Contains(out, "token = new-secret") {
+		t.Fatalf("render = %q", out)
+	}
+
+	// Transformed secrets, and templates that no longer say where they are.
+	for name, text := range map[string]string{
+		"transformed": "name = {{ .Vars.demo.name }}\n{{ if eq .Vars.demo.token \"new-secret\" }}key = new-{{ \"secret\" }}{{ end }}\n",
+		"broken":      "{{ slice .Vars.demo.token 0 20 }}\n",
+		"gone":        "",
+	} {
+		// A dropped line's old value is unrecognizable, so start over.
+		if name == "transformed" {
+			write(t, target, "name = box\nkey = edited\n")
+		} else {
+			write(t, target, "token=old-secret\n")
+		}
+		if text == "" {
+			if err := os.Remove(tmpl); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			write(t, tmpl, text)
+		}
+		_, out, errs := exec(t, append(common, "diff")...)
+		if strings.Contains(out+errs, "old-secret") || strings.Contains(out+errs, "new-secret") {
+			t.Fatalf("%s template leaked: %q %q", name, out, errs)
+		}
+	}
+}
+
 func TestRenderCommand(t *testing.T) {
 	repo, home := setupCLI(t)
 	write(t, filepath.Join(repo, "git", "dot-gitconfig.tmpl"), "email = {{ .Vars.personal.email }}\n")
