@@ -116,6 +116,22 @@ Otherwise belay stops with exit code 2. It never uses the current directory by d
 | `!` | Conflict |
 | `?` | The link's source is missing; nothing changes |
 
+A conflict over a path belay wants is followed by indented lines:
+
+```
+! ~/.config/demo
+    wants:  link to ~/dotfiles/demo/dot-config/demo/  (directory)
+    found:  real directory
+    clash:  config.toml  (real file here, differs from the repo's)
+    fix:    move it aside, or run belay --backup
+```
+
+- `wants` is what belay meant to put there, and `found` is what is there now. `why` replaces `found` when the reason is something else, such as a failed `--adopt` check.
+- `clash` lists the files that stop belay from keeping a real directory and linking inside it.
+- `holds` lists the links that belong in a folder belay cannot create because something else is at that path.
+
+Conflicts from `unlink` and templates stay on one line.
+
 Color is on in a terminal. Use `--color always` or `--color never` to override that. `NO_COLOR` and `TERM=dumb` turn it off.
 
 ## Exit codes
@@ -153,7 +169,7 @@ Both are read-only.
 - `mode` is `check` with `-n`, otherwise `apply`.
 - `actions` is the plan in order, in both modes. It is not a list of what succeeded.
 - `type` is `create`, `relink`, `migrate`, `replace`, `adopt`, `backup`, `render`, `prune`, `unlink`, `rmdir`, `conflict` or `missing`.
-- `target` and `source` are absolute paths. `source` and `detail` are empty when they don't apply. A `backup` action also has a `backup` path.
+- `target` and `source` are absolute paths. `source` and `detail` are empty when they don't apply. A `conflict` over a path belay wants has the `source` it meant to link there. A `backup` action also has a `backup` path.
 - `summary.changes` leaves out conflicts and missing sources. `summary.applied` counts changes that succeeded, and `summary.errors` counts ones that failed, with messages in `errors`.
 
 Exit codes are the same as without `--json`. If belay cannot build a plan at all, it prints the error to stderr and no JSON.
