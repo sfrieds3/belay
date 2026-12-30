@@ -24,6 +24,11 @@ func runStatus(w io.Writer, out painter, fail func(string), opts plan.Options, q
 	}
 	for _, a := range report.Actions {
 		fmt.Fprintf(w, "%s: %s\n", a.Type, formatAction(a, opts.Home, out))
+		if !quiet {
+			if err := writeEditDiff(w, out, a, opts.Home); err != nil {
+				fail(err.Error())
+			}
+		}
 		if a.IsConflict() {
 			code = 2
 		} else if code == 0 {

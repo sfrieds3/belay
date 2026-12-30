@@ -46,6 +46,59 @@ func TestRenderCommand(t *testing.T) {
 		t.Fatalf("render --diff after deploy = %d %q, want no diff", code, out)
 	}
 
+	// An edit through the link shows in diff, under its conflict.
+	target := filepath.Join(home, ".gitconfig")
+	write(t, target, "email = local@example.com\n")
+	code, out, _ = exec(t, append([]string{"diff"}, common...)...)
+	if code != 2 || !strings.Contains(out, "-email = local@example.com\n+email = repo@example.com") {
+		t.Fatalf("diff after edit = %d %q", code, out)
+	}
+	code, out, _ = exec(t, append([]string{"diff", "-q"}, common...)...)
+	if code != 2 || out != "" {
+		t.Fatalf("diff -q after edit = %d %q, want silence", code, out)
+	}
+
+	// Deploy, check and status show the same diff, unless quiet.
+	for _, args := range [][]string{nil, {"-n"}, {"status"}} {
+		code, out, _ = exec(t, append(args, common...)...)
+		if code != 2 || !strings.Contains(out, "-email = local@example.com\n+email = repo@example.com") {
+			t.Fatalf("%v after edit = %d %q", args, code, out)
+		}
+		_, out, _ = exec(t, append(append(args, "-q"), common...)...)
+		if strings.Contains(out, "@@") {
+			t.Fatalf("%v -q after edit printed a diff: %q", args, out)
+		}
+	}
+
+	// An edit of only the final newline is still visible.
+	write(t, target, "email = repo@example.com")
+	_, out, _ = exec(t, append([]string{"diff"}, common...)...)
+	if !strings.Contains(out, "\\ No newline at end of file") {
+		t.Fatalf("diff after newline edit = %q", out)
+	}
+	write(t, target, "email = local@example.com\n")
+
+	// A file saved over the link is what render --diff compares.
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	write(t, target, "email = replaced@example.com\n")
+	code, out, _ = exec(t, append([]string{"render", "--diff"}, append(common, "~/.gitconfig")...)...)
+	if code != 0 || !strings.Contains(out, "-email = replaced@example.com") {
+		t.Fatalf("render --diff with a replaced link = %d %q", code, out)
+	}
+
+	// With the template gone, diff shows the edit that would be lost.
+	if err := os.Remove(filepath.Join(repo, "git", "dot-gitconfig.tmpl")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "git", "dot-other"), "")
+	code, out, _ = exec(t, append([]string{"diff"}, common...)...)
+	if code != 2 || !strings.Contains(out, "-email = local@example.com") {
+		t.Fatalf("diff with the template gone = %d %q", code, out)
+	}
+	write(t, filepath.Join(repo, "git", "dot-gitconfig.tmpl"), "email = {{ .Vars.personal.email }}\n")
+
 	code, _, errs = exec(t, append([]string{"render"}, append(common, "~/.nope")...)...)
 	if code != 2 || !strings.Contains(errs, "no template deploys to") {
 		t.Fatalf("render unknown = %d %q", code, errs)

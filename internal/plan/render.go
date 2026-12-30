@@ -110,10 +110,14 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action
 			path := filepath.Join(genDir, rel)
 			short := Abbrev(path, p.home)
 			detail := fmt.Sprintf("edited since belay rendered it, and its template is gone; delete %s to discard the edit", short)
+			want := map[string]RenderFile{}
 			if tmpl, ok := templates[rel]; ok {
+				want[""] = files[rel]
 				detail = fmt.Sprintf("edited since belay rendered it; move the change into %s, or delete %s to discard the edit", Abbrev(tmpl, p.home), short)
 			}
-			conflicts = append(conflicts, refuse(path, detail))
+			a := refuse(path, detail)
+			a.Edited, a.Files = true, want
+			conflicts = append(conflicts, a)
 		}
 		if len(conflicts) > 0 {
 			return conflicts, nil

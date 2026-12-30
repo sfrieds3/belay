@@ -118,10 +118,16 @@ func diffOps(a, b []string) []diffOp {
 }
 
 // splitLines splits text into lines without their terminators. A trailing
-// newline does not produce an empty last line.
+// newline does not produce an empty last line. A last line without one carries
+// the unified diff marker, so it differs from the same line with one.
 func splitLines(text string) []string {
 	if text == "" {
 		return nil
 	}
-	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	body, terminated := strings.CutSuffix(text, "\n")
+	lines := strings.Split(body, "\n")
+	if !terminated {
+		lines[len(lines)-1] += "\n\\ No newline at end of file"
+	}
+	return lines
 }
