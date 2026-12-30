@@ -109,11 +109,11 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action
 		for _, rel := range edited {
 			path := filepath.Join(genDir, rel)
 			short := Abbrev(path, p.home)
-			detail := fmt.Sprintf("edited since belay rendered it, and its template is gone (belay diff shows it); delete %s to discard the edit", short)
+			detail := fmt.Sprintf("edited since belay rendered it, and its template is gone; delete %s to discard the edit", short)
 			want := map[string]RenderFile{}
 			if tmpl, ok := templates[rel]; ok {
 				want[""] = files[rel]
-				detail = fmt.Sprintf("edited since belay rendered it (belay diff shows how); move the change into %s, or delete %s to discard the edit", Abbrev(tmpl, p.home), short)
+				detail = fmt.Sprintf("edited since belay rendered it; move the change into %s, or delete %s to discard the edit", Abbrev(tmpl, p.home), short)
 			}
 			a := refuse(path, detail)
 			a.Edited, a.Files = true, want

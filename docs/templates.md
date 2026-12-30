@@ -42,7 +42,7 @@ Tables merge key by key, and anything else is replaced. With several repos, a la
 
 The link points to a rendered copy in `<package>/.belay/generated/`. belay keeps that folder out of Git by adding `generated/` to `<package>/.belay/.gitignore`, and refuses to render if Git already tracks files there. Untrack them with `git rm -r --cached`.
 
-If a rendered file was edited, which `git config --global` does, belay reports a conflict instead of overwriting it. `belay diff` shows the difference under the conflict, from the file on disk to what the template renders. Then move the change into the template, or delete the rendered file to discard it. belay detects edits with extended attributes. On a filesystem without them, the file is rendered again and the edit is lost.
+If a rendered file was edited, which `git config --global` does, belay reports a conflict instead of overwriting it. A deploy, `-n`, `status` and `diff` show the difference under the conflict, from the file on disk to what the template renders; `-q` leaves it out. Those lines can include secrets from your variables, so take care where you send the output. Then move the change into the template, or delete the rendered file to discard it. belay detects edits with extended attributes. On a filesystem without them, the file is rendered again and the edit is lost.
 
 ## Preview
 

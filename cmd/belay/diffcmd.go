@@ -170,6 +170,20 @@ func diffHeader(a plan.Action, home string, out painter) string {
 	return line
 }
 
+// writeEditDiff prints what differs under a conflict over edited generated
+// output, and nothing for any other action.
+func writeEditDiff(w io.Writer, out painter, a plan.Action, home string) error {
+	if !a.Edited {
+		return nil
+	}
+	old, new, ok, err := actionContents(a)
+	if err != nil || !ok {
+		return err
+	}
+	writeDiff(w, out, treeDiff(a.Target, home, old, new))
+	return nil
+}
+
 // writeDiff prints a unified diff, coloring its lines when the painter is on.
 func writeDiff(w io.Writer, out painter, diff string) {
 	for _, line := range strings.Split(diff, "\n") {
@@ -205,13 +219,9 @@ func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options
 			switch {
 			case !quiet:
 				fmt.Fprintln(stdout, formatAction(a, home, out))
-				old, new, ok, err := actionContents(a)
-				if err != nil {
+				if err := writeEditDiff(stdout, out, a, home); err != nil {
 					fail(err.Error())
 					return 2
-				}
-				if ok {
-					writeDiff(stdout, out, treeDiff(a.Target, home, old, new))
 				}
 			case a.RenderFailed:
 				fail(a.Detail)

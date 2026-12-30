@@ -58,6 +58,26 @@ func TestRenderCommand(t *testing.T) {
 		t.Fatalf("diff -q after edit = %d %q, want silence", code, out)
 	}
 
+	// Deploy, check and status show the same diff, unless quiet.
+	for _, args := range [][]string{nil, {"-n"}, {"status"}} {
+		code, out, _ = exec(t, append(args, common...)...)
+		if code != 2 || !strings.Contains(out, "-email = local@example.com\n+email = repo@example.com") {
+			t.Fatalf("%v after edit = %d %q", args, code, out)
+		}
+		_, out, _ = exec(t, append(append(args, "-q"), common...)...)
+		if strings.Contains(out, "@@") {
+			t.Fatalf("%v -q after edit printed a diff: %q", args, out)
+		}
+	}
+
+	// An edit of only the final newline is still visible.
+	write(t, target, "email = repo@example.com")
+	_, out, _ = exec(t, append([]string{"diff"}, common...)...)
+	if !strings.Contains(out, "\\ No newline at end of file") {
+		t.Fatalf("diff after newline edit = %q", out)
+	}
+	write(t, target, "email = local@example.com\n")
+
 	// A file saved over the link is what render --diff compares.
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)

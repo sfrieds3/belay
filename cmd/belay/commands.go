@@ -78,7 +78,8 @@ Exit codes:
 `},
 	{"diff", repoFlags + "home with no-prune adopt backup quiet", `belay diff shows what a deploy would change in each file, as unified diffs.
 A generated template file you edited is a conflict, shown with the diff back
-to what the template renders. It changes nothing.
+to what the template renders, as deploy and status also show it. It changes
+nothing.
 
 Usage:
   belay diff [flags] [PACKAGE|GROUP...]

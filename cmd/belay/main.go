@@ -348,6 +348,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 func deploy(stdout, stderr io.Writer, out, errs painter, runs []repoRun, home string, roots []string, p *plan.Plan, check, quiet bool) int {
 	for _, a := range p.Actions {
 		fmt.Fprintln(stdout, formatAction(a, home, out))
+		if !quiet {
+			// The diff only explains the conflict, so failing to read it
+			// must not stop the rest of the run.
+			if err := writeEditDiff(stdout, out, a, home); err != nil {
+				fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
+			}
+		}
 	}
 
 	if check {
