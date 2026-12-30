@@ -49,6 +49,7 @@ Commands:
   diff [PACKAGE|GROUP...]    show content changes as diffs
   doctor                     check every package for problems
   render TARGET|PACKAGE...   print what templates deploy
+  absorb TARGET|PACKAGE...   write edits to rendered files into templates
   vars                       list template variables
   completion SHELL           print a completion script (zsh, bash, fish)
   skill                      install the bundled agent skill
@@ -303,8 +304,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	positional := args
-	if command == "render" || command == "vars" {
-		// Their arguments name targets or packages to print, not a selection.
+	if command == "render" || command == "absorb" || command == "vars" {
+		// Their arguments name targets or packages, not a selection.
 		positional = nil
 	}
 	opts := plan.Options{
@@ -325,6 +326,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return 0
+	case "absorb":
+		if len(args) == 0 {
+			fail("absorb requires a target or package name")
+			return 2
+		}
+		return cmdAbsorb(stdout, out, fail, opts, home, args, check)
 	case "vars":
 		if err := cmdVars(stdout, vars, showValues, jsonOutput); err != nil {
 			fail(err.Error())

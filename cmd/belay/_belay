@@ -20,6 +20,7 @@ _belay() {
     'doctor:report layout problems without changing files'
     'unlink:remove deployed package or group links'
     'render:print rendered templates without writing'
+    'absorb:write edits to rendered files into templates'
     'vars:list merged template variable sets'
   )
 
@@ -53,6 +54,7 @@ _belay() {
     status) flags=($common -w --with --no-prune -q --quiet) ;;
     doctor) flags=($common -q --quiet --no-foreign) ;;
     unlink) flags=($common -n --check -q --quiet --json --names) ;;
+    absorb) flags=($common -w --with -n --check) ;;
     render) flags=($common -w --with --json --diff) ;;
     vars) flags=($common --json --show) ;;
   esac

@@ -26,7 +26,7 @@ _belay() {
       esac
     fi
     if [[ -z $literal && -z $cmd ]] && (( npos == 0 )) &&
-      [[ " init add completion skill diff status doctor unlink render vars " == *" $w "* ]]; then
+      [[ " init add completion skill diff status doctor unlink render absorb vars " == *" $w "* ]]; then
       cmd=$w
     else
       (( npos++ ))
@@ -45,6 +45,7 @@ _belay() {
     status) flags="$common -w --with --no-prune -q --quiet" ;;
     doctor) flags="$common -q --quiet --no-foreign" ;;
     unlink) flags="$common -n --check -q --quiet --json --names" ;;
+    absorb) flags="$common -w --with -n --check" ;;
     render) flags="$common -w --with --json --diff" ;;
     vars) flags="$common --json --show" ;;
   esac
@@ -77,7 +78,7 @@ _belay() {
     *) names=$(belay --names 2>/dev/null) ;;
   esac
   if [[ -z $cmd && -z $literal ]] && (( npos == 0 )); then
-    names="init add completion skill diff status doctor unlink render vars $names"
+    names="init add completion skill diff status doctor unlink render absorb vars $names"
   fi
   COMPREPLY=($(compgen -W "$names" -- "$cur"))
 }

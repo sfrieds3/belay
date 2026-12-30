@@ -94,8 +94,9 @@ merged under `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (machine overrides, win;
 later repos win over earlier ones). `skip = ["*.tmpl"]` opts a repo out.
 `belay render TARGET|PACKAGE [--diff]` prints without writing; `belay vars
 [--show]` lists the merged sets. An edited generated file is a conflict, not
-overwritten: move the change into the template, or delete the generated file
-to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
+overwritten: `belay absorb TARGET` writes plain-text changes into the template
+(`-n` previews); otherwise move the change there by hand, or delete the
+generated file to discard it. belay keeps `generated/` in `<package>/.belay/.gitignore` and
 won't render over files git tracks.
 
 **Run a command after deploying:** `[hooks.PACKAGE]` with `post = [...]` (only when belay changed something for the package) or `always = [...]` (every run that selects it). Commands run through `sh -c` in the repo root; previews never run them.

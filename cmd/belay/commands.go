@@ -131,6 +131,21 @@ TARGET is a deployed path (~/... or absolute). PACKAGE prints every template
 in that package. --diff compares with the file at TARGET if it is a regular
 file, else with the generated copy.
 `},
+	{"absorb", repoFlags + "home with check", `belay absorb writes edits made to a rendered file back into its template, and
+prints the template's diff. It writes only if the template then renders exactly
+the edited file, so changes to templated text are left for you.
+
+Usage:
+  belay absorb [flags] TARGET|PACKAGE...
+
+TARGET is a deployed path (~/... or absolute). PACKAGE absorbs every template
+in that package. A real file at TARGET is read in place of the generated copy.
+
+Exit codes:
+  0  absorbed, or nothing to absorb
+  1  would absorb (-n)
+  2  a change it cannot absorb, or errors
+`},
 	{"vars", repoFlags + "home json show", `belay vars lists the variables templates can use. Values are hidden unless you
 pass --show.
 

@@ -100,6 +100,7 @@ Put it in the repo's config for every machine, or in the local config for only t
 | `belay -n` | Preview, without changing anything |
 | `belay status` | Show installed links and what would change |
 | `belay diff` | Show the content changes |
+| `belay absorb TARGET` | Write edits to a rendered file into its template |
 | `belay add PATH PACKAGE` | Move a file into the repo and link it back |
 | `belay unlink PACKAGE` | Remove a package's links |
 | `belay doctor` | Check every package for problems |

@@ -47,18 +47,7 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 	if len(args) == 0 {
 		return fmt.Errorf("render requires a target or package name")
 	}
-	all, err := plan.Templates(opts, func(t plan.Template) bool {
-		for _, arg := range args {
-			if matchTemplateArg(arg, t, home) {
-				return true
-			}
-		}
-		return false
-	})
-	if err != nil {
-		return err
-	}
-	selected, err := selectTemplates(all, args, home)
+	selected, err := templatesFor(opts, home, args)
 	if err != nil {
 		return err
 	}
@@ -75,12 +64,7 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 			fmt.Fprintf(stdout, "==> %s <==\n", plan.Abbrev(t.Target, home))
 		}
 		if diff {
-			// A real file at the target, such as one an editor saved over the
-			// link, is what the user has; otherwise compare the generated file.
-			current := t.Generated
-			if info, err := os.Lstat(t.Target); err == nil && info.Mode().IsRegular() {
-				current = t.Target
-			}
+			current := currentFile(t)
 			old, err := os.ReadFile(current)
 			if err != nil && !os.IsNotExist(err) {
 				return err
@@ -93,6 +77,22 @@ func cmdRender(stdout io.Writer, opts plan.Options, home string, args []string, 
 		}
 	}
 	return nil
+}
+
+// templatesFor renders the templates that args name, leaving the rest alone.
+func templatesFor(opts plan.Options, home string, args []string) ([]plan.Template, error) {
+	all, err := plan.Templates(opts, func(t plan.Template) bool {
+		for _, arg := range args {
+			if matchTemplateArg(arg, t, home) {
+				return true
+			}
+		}
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	return selectTemplates(all, args, home)
 }
 
 // matchTemplateArg reports whether an argument names a template: a ~/... or

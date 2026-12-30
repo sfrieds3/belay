@@ -20,6 +20,7 @@ Commands:
   diff [PACKAGE|GROUP...]    show content changes as diffs
   doctor                     check every package for problems
   render TARGET|PACKAGE...   print what templates deploy
+  absorb TARGET|PACKAGE...   write edits to rendered files into templates
   vars                       list template variables
   completion SHELL           print a completion script (zsh, bash, fish)
   skill                      install the bundled agent skill
@@ -143,6 +144,7 @@ Color is on in a terminal. Use `--color always` or `--color never` to override t
 | `status` | In sync | Drift, dangling links, or missing link sources | Conflicts or errors |
 | `diff` | Done, with or without differences | | Conflicts or errors |
 | `doctor` | No problems | Problems found | Invalid usage, or no repo to check |
+| `absorb` | Absorbed, or nothing to absorb | Would absorb (`-n`) | A change it cannot absorb, or errors |
 | `render`, `vars`, `completion` | Done | | Errors |
 
 ## status and doctor

@@ -28,7 +28,7 @@ function __belay_parse
                 continue
             end
         end
-        if test $literal -eq 0 -a $cmd = deploy -a $npos -eq 0; and contains -- $w init add completion skill diff status doctor unlink render vars
+        if test $literal -eq 0 -a $cmd = deploy -a $npos -eq 0; and contains -- $w init add completion skill diff status doctor unlink render absorb vars
             set cmd $w
         else
             set npos (math $npos + 1)
@@ -68,7 +68,7 @@ end
 # Keep in step with the command table in commands.go.
 complete -c belay -s C -l dir -n 'not __belay_is completion init skill' -d 'repo root' -r -a '(__fish_complete_directories)'
 complete -c belay -l home -n 'not __belay_is completion init skill' -d 'target home' -r -a '(__fish_complete_directories)'
-complete -c belay -s w -l with -n '__belay_is deploy diff status render' -d 'add an optional group to the selection' -r -a '(belay --names 2>/dev/null; echo all)'
+complete -c belay -s w -l with -n '__belay_is deploy diff status render absorb' -d 'add an optional group to the selection' -r -a '(belay --names 2>/dev/null; echo all)'
 complete -c belay -s p -l profile -n 'not __belay_is completion skill' -d 'active profile' -r
 complete -c belay -l local-config -n 'not __belay_is completion skill' -d 'local config file' -r -F
 complete -c belay -l no-local -n 'not __belay_is completion init skill' -d 'skip the local config'
@@ -102,6 +102,7 @@ complete -c belay -f -n __belay_needs_command -a status -d 'inspect deployed lin
 complete -c belay -f -n __belay_needs_command -a doctor -d 'report layout problems without changing files'
 complete -c belay -f -n __belay_needs_command -a unlink -d 'remove deployed package or group links'
 complete -c belay -f -n __belay_needs_command -a render -d 'print rendered templates without writing'
+complete -c belay -f -n __belay_needs_command -a absorb -d 'write edits to rendered files into templates'
 complete -c belay -f -n __belay_needs_command -a vars -d 'list merged template variable sets'
 complete -c belay -f -a 'zsh bash fish' -n '__belay_is completion'
 complete -c belay -F -n '__belay_is add; and test (__belay_add_npos) -eq 0'

@@ -58,7 +58,7 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action
 		return nil, err
 	}
 	files := map[string]RenderFile{}
-	templates := map[string]string{}
+	templates := map[string]templateEntry{}
 	refuse := func(target, detail string) Action {
 		return Action{Type: Conflict, Target: target, Source: pkgDir, Detail: detail, RenderFailed: true}
 	}
@@ -79,7 +79,7 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action
 			return nil, err
 		}
 		files[rel] = RenderFile{Content: content, Mode: info.Mode().Perm()}
-		templates[rel] = e.source
+		templates[rel] = e
 	}
 	changed, removed, err := diffGenerated(genDir, files)
 	if err != nil {
@@ -113,7 +113,7 @@ func (p *planner) renderAction(pkgDir string, entries []templateEntry) ([]Action
 			want := map[string]RenderFile{}
 			if tmpl, ok := templates[rel]; ok {
 				want[""] = files[rel]
-				detail = fmt.Sprintf("edited since belay rendered it (belay diff shows how); move the change into %s, or delete %s to discard the edit", Abbrev(tmpl, p.home), short)
+				detail = fmt.Sprintf("edited since belay rendered it (belay diff shows how); run belay absorb %s, move the change into %s by hand, or delete %s to discard the edit", Abbrev(tmpl.target, p.home), Abbrev(tmpl.source, p.home), short)
 			}
 			a := refuse(path, detail)
 			a.Edited, a.Files = true, want
@@ -224,6 +224,12 @@ type Template struct {
 	Generated string // the file the link points at
 	Package   string // package name
 	Content   []byte
+	data      render.Context
+}
+
+// Render renders text with the data this template was rendered with.
+func (t Template) Render(text string) ([]byte, error) {
+	return render.RenderText(t.Source, text, t.data)
 }
 
 // Templates renders the templates of the selected packages that keep accepts,
@@ -245,6 +251,7 @@ func Templates(opts Options, keep func(Template) bool) (map[string]Template, err
 			Source:    t.source,
 			Generated: t.generated,
 			Package:   t.owner.name,
+			data:      p.l.data,
 		}
 		if keep != nil && !keep(entry) {
 			continue
