@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.0](https://github.com/sfrieds3/belay/compare/v0.19.0...v0.20.0) (2026-12-31)
+
+
+### Features
+
+* **diff:** redact values from secret variable files ([#117](https://github.com/sfrieds3/belay/issues/117)) ([a476199](https://github.com/sfrieds3/belay/commit/a476199e33f8816f4492323ef9ceb91d48a70b01))
+* **diff:** show edits to rendered template files ([#115](https://github.com/sfrieds3/belay/issues/115)) ([e4246c2](https://github.com/sfrieds3/belay/commit/e4246c2c18be9793262f8414d54964fadb89d1c7))
+
 ## [0.19.0](https://github.com/sfrieds3/belay/compare/v0.18.0...v0.19.0) (2026-12-30)
 
 
