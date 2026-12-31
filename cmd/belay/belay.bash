@@ -67,7 +67,9 @@ _belay() {
   case $cmd in
     completion) COMPREPLY=($(compgen -W "zsh bash fish" -- "$cur")); return ;;
     init) COMPREPLY=($(compgen -d -- "$cur")); return ;;
-    which) COMPREPLY=($(compgen -f -- "$cur")); return ;;
+    which)
+      while IFS= read -r path; do COMPREPLY+=("$path"); done < <(compgen -f -- "$cur")
+      return ;;
     doctor|vars|skill) return ;;
     add)
       if (( npos == 0 )); then

@@ -100,7 +100,7 @@ complete -c belay -l overwrite -n '__belay_is skill' -d 'replace a skill that di
 complete -c belay -f -n __belay_needs_command -a diff -d 'show plan changes as content diffs'
 complete -c belay -f -n __belay_needs_command -a status -d 'inspect deployed links without changing files'
 complete -c belay -f -n __belay_needs_command -a which -d 'report which package or config link places a path'
-complete -c belay -f -n '__belay_is which' -a '(__fish_complete_path)'
+complete -c belay -F -n '__belay_is which'
 complete -c belay -f -n __belay_needs_command -a doctor -d 'report layout problems without changing files'
 complete -c belay -f -n __belay_needs_command -a unlink -d 'remove deployed package or group links'
 complete -c belay -f -n __belay_needs_command -a render -d 'print rendered templates without writing'
