@@ -91,7 +91,9 @@ renders it with Go `text/template` into `<package>/.belay/generated/`, linking
 the target there. Data: `.OS`, `.Arch`, `.Hostname`, `.User`, `.Home`, and
 `.Vars.<name>.<key>` from `<repo>/.belay/vars/<name>.toml` (committed defaults)
 merged under `$XDG_CONFIG_HOME/belay/vars/<name>.toml` (machine overrides, win;
-later repos win over earlier ones). `skip = ["*.tmpl"]` opts a repo out.
+later repos win over earlier ones). Put secrets in `NAME.secret.toml` beside
+the local config: it adds to `.Vars.NAME` and diffs print its values as
+`<redacted>` unless `--show`. `skip = ["*.tmpl"]` opts a repo out.
 `belay render TARGET|PACKAGE [--diff]` prints without writing; `belay vars
 [--show]` lists the merged sets. An edited generated file is a conflict, not
 overwritten: move the change into the template, or delete the generated file

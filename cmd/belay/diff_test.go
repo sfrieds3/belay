@@ -33,7 +33,7 @@ func TestLineDiff(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := lineDiff("demo", tt.old, tt.new)
+			got := lineDiff("demo", tt.old, tt.new, nil)
 			if len(tt.want) == 0 {
 				if got != "" {
 					t.Fatalf("diff = %q, want none", got)
@@ -55,7 +55,7 @@ func TestLineDiff(t *testing.T) {
 func TestLineDiffHunksMerge(t *testing.T) {
 	old := strings.Repeat("x\n", 20)
 	new := "changed\n" + old[2:] + "tail\n"
-	got := lineDiff("demo", old, new)
+	got := lineDiff("demo", old, new, nil)
 	if n := strings.Count(got, "@@ "); n != 2 {
 		t.Fatalf("hunks = %d, want 2 separate hunks:\n%s", n, got)
 	}

@@ -24,7 +24,7 @@ const repoFlags = "dir profile local-config no-local color version "
 var shortFlags = map[string]string{"dir": "C", "with": "w", "profile": "p", "check": "n", "quiet": "q"}
 
 var commands = []command{
-	{"", repoFlags + "home with check no-prune adopt backup quiet json names", usageText},
+	{"", repoFlags + "home with check no-prune adopt backup quiet json names show", usageText},
 	{"init", "profile local-config check", `belay init records a dotfiles repo in the local config, so a bare belay works
 from anywhere. It deploys nothing.
 
@@ -76,7 +76,7 @@ Exit codes:
   0  installed, or already there
   2  errors
 `},
-	{"diff", repoFlags + "home with no-prune adopt backup quiet", `belay diff shows what a deploy would change in each file, as unified diffs.
+	{"diff", repoFlags + "home with no-prune adopt backup quiet show", `belay diff shows what a deploy would change in each file, as unified diffs.
 A generated template file you edited is a conflict, shown with the diff back
 to what the template renders, as deploy and status also show it. It changes
 nothing.
@@ -88,7 +88,7 @@ Exit codes:
   0  ok, with or without differences
   2  conflicts or errors
 `},
-	{"status", repoFlags + "home with no-prune quiet", `belay status shows installed links and what a deploy would change. It changes
+	{"status", repoFlags + "home with no-prune quiet show", `belay status shows installed links and what a deploy would change. It changes
 nothing.
 
 Usage:
@@ -123,7 +123,7 @@ Exit codes:
   1  would remove (-n)
   2  conflicts or errors
 `},
-	{"render", repoFlags + "home with json diff", `belay render prints what a template (.tmpl entry) deploys; it writes nothing.
+	{"render", repoFlags + "home with json diff show", `belay render prints what a template (.tmpl entry) deploys; it writes nothing.
 
 Usage:
   belay render [flags] TARGET|PACKAGE...

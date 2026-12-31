@@ -15,8 +15,9 @@ type diffOp struct {
 const diffContext = 3
 
 // lineDiff returns a unified diff from old to new, both named name. It returns
-// an empty string when the texts are equal.
-func lineDiff(name, old, new string) string {
+// an empty string when the texts are equal. Printed lines pass through mask,
+// after comparing, so a changed secret still shows as a change.
+func lineDiff(name, old, new string, mask func(string) string) string {
 	ops := diffOps(splitLines(old), splitLines(new))
 	spans := changeSpans(ops)
 	if len(spans) == 0 {
@@ -49,7 +50,14 @@ func lineDiff(name, old, new string) string {
 		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
 		for _, op := range ops[start:end] {
 			out.WriteByte(op.kind)
-			out.WriteString(op.text)
+			text, marker, unterminated := strings.Cut(op.text, "\n")
+			if mask != nil {
+				text = mask(text)
+			}
+			out.WriteString(text)
+			if unterminated {
+				out.WriteString("\n" + marker)
+			}
 			out.WriteByte('\n')
 		}
 		oldLine, newLine, at = oldStart+oldCount, newStart+newCount, end

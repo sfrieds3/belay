@@ -125,7 +125,7 @@ func actionContents(a plan.Action) (old, new contentTree, ok bool, err error) {
 // treeDiff returns a unified diff for every file that differs between old and
 // new, named after target. A file on only one side is shown as an addition or
 // a removal.
-func treeDiff(target, home string, old, new contentTree) string {
+func treeDiff(target, home string, old, new contentTree, red *plan.Redactor) string {
 	seen := make(map[string]bool, len(old)+len(new))
 	rels := make([]string, 0, len(old)+len(new))
 	for rel := range old {
@@ -149,11 +149,10 @@ func treeDiff(target, home string, old, new contentTree) string {
 		if inOld && inNew && bytes.Equal(before, after) {
 			continue
 		}
-		name := plan.Abbrev(target, home)
-		if rel != "" {
-			name = plan.Abbrev(filepath.Join(target, filepath.FromSlash(rel)), home)
-		}
-		out.WriteString(lineDiff(name, string(before), string(after)))
+		file := filepath.Join(target, filepath.FromSlash(rel))
+		out.WriteString(lineDiff(plan.Abbrev(file, home), string(before), string(after), func(line string) string {
+			return red.Line(file, line)
+		}))
 	}
 	return out.String()
 }
@@ -172,7 +171,7 @@ func diffHeader(a plan.Action, home string, out painter) string {
 
 // writeEditDiff prints what differs under a conflict over edited generated
 // output, and nothing for any other action.
-func writeEditDiff(w io.Writer, out painter, a plan.Action, home string) error {
+func writeEditDiff(w io.Writer, out painter, a plan.Action, home string, red *plan.Redactor) error {
 	if !a.Edited {
 		return nil
 	}
@@ -180,7 +179,7 @@ func writeEditDiff(w io.Writer, out painter, a plan.Action, home string) error {
 	if err != nil || !ok {
 		return err
 	}
-	writeDiff(w, out, treeDiff(a.Target, home, old, new))
+	writeDiff(w, out, treeDiff(a.Target, home, old, new, red))
 	return nil
 }
 
@@ -206,7 +205,7 @@ func writeDiff(w io.Writer, out painter, diff string) {
 
 // cmdDiff prints the plan's content changes as unified diffs. It writes
 // nothing.
-func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options, home string, quiet bool) int {
+func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options, home string, quiet bool, red *plan.Redactor) int {
 	p, err := plan.Build(opts)
 	if err != nil {
 		fail(err.Error())
@@ -219,7 +218,7 @@ func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options
 			switch {
 			case !quiet:
 				fmt.Fprintln(stdout, formatAction(a, home, out))
-				if err := writeEditDiff(stdout, out, a, home); err != nil {
+				if err := writeEditDiff(stdout, out, a, home, red); err != nil {
 					fail(err.Error())
 					return 2
 				}
@@ -237,7 +236,7 @@ func cmdDiff(stdout io.Writer, out painter, fail func(string), opts plan.Options
 			fmt.Fprintln(stdout, diffHeader(a, home, out))
 		}
 		if ok {
-			writeDiff(stdout, out, treeDiff(a.Target, home, old, new))
+			writeDiff(stdout, out, treeDiff(a.Target, home, old, new, red))
 		}
 	}
 	if conflicts > 0 {

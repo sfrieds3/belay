@@ -7,7 +7,7 @@ import (
 	"github.com/sfrieds3/belay/internal/plan"
 )
 
-func runStatus(w io.Writer, out painter, fail func(string), opts plan.Options, quiet bool) int {
+func runStatus(w io.Writer, out painter, fail func(string), opts plan.Options, quiet bool, red *plan.Redactor) int {
 	report, err := plan.Status(opts)
 	if err != nil {
 		fail(err.Error())
@@ -25,7 +25,7 @@ func runStatus(w io.Writer, out painter, fail func(string), opts plan.Options, q
 	for _, a := range report.Actions {
 		fmt.Fprintf(w, "%s: %s\n", a.Type, formatAction(a, opts.Home, out))
 		if !quiet {
-			if err := writeEditDiff(w, out, a, opts.Home); err != nil {
+			if err := writeEditDiff(w, out, a, opts.Home, red); err != nil {
 				fail(err.Error())
 			}
 		}

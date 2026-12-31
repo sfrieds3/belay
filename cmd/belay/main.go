@@ -71,6 +71,7 @@ Output:
   -q, --quiet                print only changes and errors
       --json                 print the result as JSON
       --names                print package and group names
+      --show                 show secrets in diffs
       --color WHEN           auto, always, or never
       --version              print the version
 
@@ -143,7 +144,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&showVer, "version", false, "print the version")
 	var diffOutput, showValues bool
 	fs.BoolVar(&diffOutput, "diff", false, "show a diff instead of the rendered file")
-	fs.BoolVar(&showValues, "show", false, "show values (they may be secrets)")
+	fs.BoolVar(&showValues, "show", false, "show secrets in diffs, and values in vars")
 	var skillOptions skill.Options
 	fs.BoolVar(&skillOptions.Agents, "agents", false, "install in .agents/skills (default)")
 	fs.BoolVar(&skillOptions.Claude, "claude", false, "install in .claude/skills")
@@ -297,7 +298,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fail(err.Error())
 		return 2
 	}
-	vars, err := loadVars(roots, localConfig, noLocal)
+	vars, secrets, err := loadVars(roots, localConfig, noLocal)
 	if err != nil {
 		fail(err.Error())
 		return 2
@@ -308,19 +309,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 		positional = nil
 	}
 	opts := plan.Options{
-		Repos: repoSpecs(runs), Folding: foldingRepos(dirs, roots, local, cfgHome, home), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), LocalInclude: explicitRepoInclude(dirs, local), Vars: vars,
+		Repos: repoSpecs(runs), Folding: foldingRepos(dirs, roots, local, cfgHome, home), Home: home, LocalLinks: localLinks(local), LocalShared: explicitRepoShared(dirs, local), LocalInclude: explicitRepoInclude(dirs, local), Vars: vars, Secrets: secrets,
 		With: with, Packages: positional, NoPrune: noPrune, Adopt: adopt, Backup: backup,
 		// A missing inherited profile must not turn defaults into a new selection.
 		Converge: len(positional) == 0 && len(with) == 0 && (profile != "" || inheritedProfileDefined(local, runs)),
 	}
 	build := plan.Build
+	var red *plan.Redactor
+	if !showValues {
+		red = plan.NewRedactor(opts)
+	}
 	switch command {
 	case "diff":
-		return cmdDiff(stdout, out, fail, opts, home, quiet)
+		return cmdDiff(stdout, out, fail, opts, home, quiet, red)
 	case "status":
-		return runStatus(stdout, out, fail, opts, quiet)
+		return runStatus(stdout, out, fail, opts, quiet, red)
 	case "render":
-		if err := cmdRender(stdout, opts, home, args, diffOutput, jsonOutput); err != nil {
+		if err := cmdRender(stdout, opts, home, args, diffOutput, jsonOutput, red); err != nil {
 			fail(err.Error())
 			return 2
 		}
@@ -342,16 +347,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if jsonOutput {
 		return deployJSON(stdout, stderr, fail, runs, home, roots, p, check)
 	}
-	return deploy(stdout, stderr, out, errs, runs, home, roots, p, check, quiet)
+	return deploy(stdout, stderr, out, errs, runs, home, roots, p, check, quiet, red)
 }
 
-func deploy(stdout, stderr io.Writer, out, errs painter, runs []repoRun, home string, roots []string, p *plan.Plan, check, quiet bool) int {
+func deploy(stdout, stderr io.Writer, out, errs painter, runs []repoRun, home string, roots []string, p *plan.Plan, check, quiet bool, red *plan.Redactor) int {
 	for _, a := range p.Actions {
 		fmt.Fprintln(stdout, formatAction(a, home, out))
 		if !quiet {
 			// The diff only explains the conflict, so failing to read it
 			// must not stop the rest of the run.
-			if err := writeEditDiff(stdout, out, a, home); err != nil {
+			if err := writeEditDiff(stdout, out, a, home, red); err != nil {
 				fmt.Fprintln(stderr, errs.red("belay: "+err.Error()))
 			}
 		}

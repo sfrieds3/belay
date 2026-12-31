@@ -78,6 +78,8 @@ func TestFlagValuesAndDoubleDash(t *testing.T) {
 
 func TestRejectedFlags(t *testing.T) {
 	repo, home := setupCLI(t)
+	// A flag that stops being rejected must not deploy into the real home.
+	t.Setenv("HOME", home)
 	for _, tc := range []struct{ args, want string }{
 		{"status -n", "status does not accept -n"},
 		{"status --check", "status does not accept --check"},
@@ -100,7 +102,7 @@ func TestRejectedFlags(t *testing.T) {
 		{"vars -q", "vars does not accept -q"},
 		{"add --adopt a b", "add does not accept --adopt"},
 		{"--diff", "deploy does not accept --diff"},
-		{"--show", "deploy does not accept --show"},
+		{"--no-foreign", "deploy does not accept --no-foreign"},
 		{"completion zsh --no-local", "completion does not accept --no-local"},
 		{"status --bogus", "flag provided but not defined: -bogus"},
 		{"--bogus status", "flag provided but not defined: -bogus"},

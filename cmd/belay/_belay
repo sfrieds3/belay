@@ -44,16 +44,16 @@ _belay() {
   # Keep in step with the command table in commands.go.
   common=(-C --dir --home -p --profile --local-config --no-local --color --version --help)
   case $cmd in
-    '') flags=($common -w --with -n --check --no-prune --adopt --backup -q --quiet --json --names) ;;
+    '') flags=($common -w --with -n --check --no-prune --adopt --backup -q --quiet --json --names --show) ;;
     init) flags=(-p --profile --local-config -n --check --help) ;;
     add) flags=($common -n --check -q --quiet) ;;
     completion) flags=(--help) ;;
     skill) flags=(--agents --claude --pi --all --local --overwrite --help) ;;
-    diff) flags=($common -w --with --no-prune --adopt --backup -q --quiet) ;;
-    status) flags=($common -w --with --no-prune -q --quiet) ;;
+    diff) flags=($common -w --with --no-prune --adopt --backup -q --quiet --show) ;;
+    status) flags=($common -w --with --no-prune -q --quiet --show) ;;
     doctor) flags=($common -q --quiet --no-foreign) ;;
     unlink) flags=($common -n --check -q --quiet --json --names) ;;
-    render) flags=($common -w --with --json --diff) ;;
+    render) flags=($common -w --with --json --diff --show) ;;
     vars) flags=($common --json --show) ;;
   esac
 

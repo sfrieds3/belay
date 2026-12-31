@@ -26,7 +26,7 @@ func treeString(tree contentTree) string {
 func TestTreeDiff(t *testing.T) {
 	old := contentTree{"same": []byte("x\n"), "gone": []byte("old\n"), "change": []byte("one\n")}
 	new := contentTree{"same": []byte("x\n"), "add": []byte("new\n"), "change": []byte("two\n")}
-	got := treeDiff("/home/demo/target", "/home/demo", old, new)
+	got := treeDiff("/home/demo/target", "/home/demo", old, new, nil)
 
 	for _, want := range []string{
 		"--- ~/target/change\n+++ ~/target/change\n",

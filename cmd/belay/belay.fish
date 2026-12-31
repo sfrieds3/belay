@@ -80,7 +80,7 @@ complete -c belay -l backup -n '__belay_is deploy diff' -d 'move conflicting lin
 complete -c belay -s q -l quiet -n '__belay_is deploy add diff status doctor unlink' -d 'only print changes and errors'
 complete -c belay -l json -n '__belay_is deploy unlink render vars' -d 'print the result as JSON'
 complete -c belay -l diff -n '__belay_is render' -d 'show a diff instead of the rendered file'
-complete -c belay -l show -n '__belay_is vars' -d 'show variable values'
+complete -c belay -l show -n '__belay_is deploy diff status render vars' -d 'show secrets and variable values'
 complete -c belay -l names -n '__belay_is deploy unlink' -d 'print package and group names'
 complete -c belay -l color -n 'not __belay_is completion init skill' -d 'color output' -r -a 'auto always never'
 complete -c belay -l version -n 'not __belay_is completion init skill' -d 'print the version'

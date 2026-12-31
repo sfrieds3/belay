@@ -42,6 +42,7 @@ Output:
   -q, --quiet                print only changes and errors
       --json                 print the result as JSON
       --names                print package and group names
+      --show                 show secrets in diffs
       --color WHEN           auto, always, or never
       --version              print the version
 
