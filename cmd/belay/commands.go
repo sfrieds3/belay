@@ -76,6 +76,23 @@ Exit codes:
   0  installed, or already there
   2  errors
 `},
+	{"which", repoFlags + "home", `belay which reports who places a path: the repo and package, or the config link,
+and the source it points at. It changes nothing.
+
+Usage:
+  belay which [flags] PATH
+
+PATH is absolute, relative to the current directory, or ~/... . A path below a
+linked directory reports that directory and the source the path resolves to. A
+path no package or config link places is reported as foreign (a link belay did
+not make) or unmanaged. The full layout answers, so an unselected package still
+owns its paths.
+
+Exit codes:
+  0  a package or config link places it
+  1  nothing places it
+  2  errors
+`},
 	{"diff", repoFlags + "home with no-prune adopt backup quiet show", `belay diff shows what a deploy would change in each file, as unified diffs.
 A generated template file you edited is a conflict, shown with the diff back
 to what the template renders, as deploy and status also show it. It changes

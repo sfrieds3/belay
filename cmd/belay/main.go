@@ -46,6 +46,7 @@ Commands:
   add PATH PACKAGE           move a file from home into a package and link it
   unlink PACKAGE|GROUP...    remove the links of packages or groups
   status [PACKAGE|GROUP...]  show installed links and what would change
+  which PATH                 report which package or config link places a path
   diff [PACKAGE|GROUP...]    show content changes as diffs
   doctor                     check every package for problems
   render TARGET|PACKAGE...   print what templates deploy
@@ -77,7 +78,8 @@ Output:
 
 Exit codes:
   0  ok
-  1  changes pending (-n), drift (status), or problems found (doctor)
+  1  changes pending (-n), drift (status), problems found (doctor), or nothing
+     places the path (which)
   2  conflicts or errors
 
 Run belay COMMAND --help for a command's flags and details.
@@ -304,7 +306,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	positional := args
-	if command == "render" || command == "vars" {
+	if command == "render" || command == "vars" || command == "which" {
 		// Their arguments name targets or packages to print, not a selection.
 		positional = nil
 	}
@@ -324,6 +326,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdDiff(stdout, out, fail, opts, home, quiet, red)
 	case "status":
 		return runStatus(stdout, out, fail, opts, quiet, red)
+	case "which":
+		return cmdWhich(stdout, out, fail, opts, home, args)
 	case "render":
 		if err := cmdRender(stdout, opts, home, args, diffOutput, jsonOutput, red); err != nil {
 			fail(err.Error())

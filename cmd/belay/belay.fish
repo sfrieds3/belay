@@ -28,7 +28,7 @@ function __belay_parse
                 continue
             end
         end
-        if test $literal -eq 0 -a $cmd = deploy -a $npos -eq 0; and contains -- $w init add completion skill diff status doctor unlink render vars
+        if test $literal -eq 0 -a $cmd = deploy -a $npos -eq 0; and contains -- $w init add completion skill diff status doctor unlink render vars which
             set cmd $w
         else
             set npos (math $npos + 1)
@@ -55,7 +55,7 @@ function __belay_add_npos
 end
 
 function __belay_wants_names
-    if __belay_is unlink doctor vars completion init skill
+    if __belay_is unlink doctor vars completion init skill which
         return 1
     end
     if __belay_is add
@@ -99,6 +99,8 @@ complete -c belay -l local -n '__belay_is skill' -d 'install in the current git 
 complete -c belay -l overwrite -n '__belay_is skill' -d 'replace a skill that differs'
 complete -c belay -f -n __belay_needs_command -a diff -d 'show plan changes as content diffs'
 complete -c belay -f -n __belay_needs_command -a status -d 'inspect deployed links without changing files'
+complete -c belay -f -n __belay_needs_command -a which -d 'report which package or config link places a path'
+complete -c belay -F -n '__belay_is which'
 complete -c belay -f -n __belay_needs_command -a doctor -d 'report layout problems without changing files'
 complete -c belay -f -n __belay_needs_command -a unlink -d 'remove deployed package or group links'
 complete -c belay -f -n __belay_needs_command -a render -d 'print rendered templates without writing'
